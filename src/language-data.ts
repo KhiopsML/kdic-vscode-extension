@@ -125,5 +125,7 @@ export const MISSING_VALUE: LanguageEntry = {
   label: '#Missing',
   detail: 'numerical constant',
   documentation: 'The missing numerical value. It can be used as a numerical operand of any derivation rule, '
-    + 'as in `EQ(Age, #Missing)`. In comparisons, it is inferior to any valid value.',
+    + 'as in `EQ(Age, #Missing)`. Comparisons return 0 or 1: #Missing equals itself and is less than any valid value. '
+    + 'Use `EQ(value, #Missing)` to test for it, or `RecodeMissing(value, replacement)` to replace it. '
+    + 'Missing values can come from empty or erroneous data fields or from derivation rules.',
 };

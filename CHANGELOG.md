@@ -2,6 +2,10 @@
 
 Notable changes to the Khiops Dictionary extension are documented here.
 
+## Unreleased
+
+- Clarify missing-value handling, rule results, and date/time operand constraints in completion and hover using the upcoming Khiops documentation. Some behavior may differ in installed Khiops versions.
+
 ## 0.3.0 - 2026-11-26
 
 - Add completion and hover documentation for instance-building derivation rules. They belong to the next Khiops release, still in development, and are not known to Khiops 11.0.2.

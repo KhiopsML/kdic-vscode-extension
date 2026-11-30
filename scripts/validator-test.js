@@ -476,6 +476,11 @@ function testConstantArguments() {
     'Categorical x = Replace("abc", 1, "b", "c");',
     'Numerical x = TableMean(rows, 3);',
     'Numerical x = TableMean(rows, #Missing);',
+    'Numerical x = EQ(#Missing, #Missing);',
+    'Numerical x = Divide(1, 0);',
+    'Numerical x = Hash("a", #Missing);',
+    'Date x = BuildDate(2026, 2.5, 1);',
+    'Time x = BuildTime(1.5, 2, 3.25);',
   ]) {
     assertNoDiagnostics(declaration, document(declaration));
   }

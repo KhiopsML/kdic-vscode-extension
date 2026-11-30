@@ -156,6 +156,10 @@ of `KhiopsML/khiops-doc`), not 11.0.2, which does not know them; the 11.0.3-a.0 
 (`semanticallyVerified: false`). When a Khiops release documents them, check the rules against that release and drop
 `semanticallyVerified: false` once the binary accepts `BuildTemporalJoin`.
 
+The rule completion and hover descriptions also include missing-value and date/time clarifications from the
+`281-clarify-handling-of-missing-values-by-derivation-rules` documentation branch. They describe the target
+specification; some behavior may differ in an installed Khiops version.
+
 **Before creating a tag or a new version** (`npm version`, `vsce package` or publish, a GitHub release), check that version:
 1. Compare the version above with the `Latest` release. If it is newer, read what changed in its dictionary pages
    (dictionary files, derivation rules, metadata, variable blocks, multi-table schemas) and update `DERIVATION_RULES`,

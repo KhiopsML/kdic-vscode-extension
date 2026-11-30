@@ -116,6 +116,7 @@ Use `Ctrl+Space` or `Cmd+Space` to request completions. Hover over a keyword, ty
 - VS Code 1.79 or later
 - Khiops is optional for built-in language support and required only for native validation
 - The built-in checks follow the documentation of **Khiops 11.0.2** published on khiops.org, plus the instance-building rules (`BuildEntity`, `BuildTableView`, …) of the next Khiops release, which Khiops 11.0.2 does not know. Native validation uses the Khiops you installed, whatever its version.
+- Completion and hover also include upcoming documentation clarifying missing-value and rule behavior. Some of these behaviors may differ in the installed Khiops version.
 
 ## Links
 

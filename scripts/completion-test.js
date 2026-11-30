@@ -146,6 +146,44 @@ const tests = [
     assert.ok(completions('    ', 'Dictionary Main\n{\n  Numerical x = Sum(Age,\n').includes('#Missing'));
     assert.ok(completions('    ', 'Dictionary Main\n{\n  Numerical x = Sum(Age, // note\n').includes('#Missing'));
   }],
+  ['missing-value documentation in completion and hover', () => {
+    const items = new Map(completionItems('Numerical x = EQ(Age, ').map(item => [item.label, item]));
+    const missing = items.get('#Missing').documentation.value;
+    for (const text of ['equals itself', 'EQ(value, #Missing)', 'RecodeMissing']) {
+      assert.ok(missing.includes(text), text);
+    }
+    for (const [label, text] of [
+      ['EQ', '#Missing equals itself'], ['Lc', 'empty value equals itself'],
+      ['Not', 'including #Missing'], ['IfC', '#Missing is true'],
+      ['Sum', 'operand is missing'], ['Mean', 'all values are missing'],
+    ]) {
+      assert.ok(items.get(label).documentation.value.includes(text), `${label}: completion`);
+      assert.ok(hover(label).contents.value.includes(text), `${label}: hover`);
+    }
+  }],
+  ['table and fallback documentation in completion and hover', () => {
+    const items = new Map(completionItems('Numerical x = ').map(item => [item.label, item]));
+    for (const [label, text] of [
+      ['SwitchC', 'index is missing or out of bounds'], ['Hash', 'max is missing or less than 1'],
+      ['TableAt', 'entity does not exist'], ['TableSum', 'all values are missing'],
+      ['TableCount', '0 for an empty table'], ['TableSelection', 'including #Missing'],
+      ['TextListAt', 'index is missing or out of bounds'], ['TargetRankDensityAt', 'missing rank is treated as 0'],
+    ]) {
+      assert.ok(items.get(label).documentation.value.includes(text), `${label}: completion`);
+      assert.ok(hover(label).contents.value.includes(text), `${label}: hover`);
+    }
+  }],
+  ['date and time operand documentation in completion and hover', () => {
+    const items = new Map(completionItems('Numerical x = ').map(item => [item.label, item]));
+    for (const [label, text] of [
+      ['AddDays', 'dayNumber must be an integer'], ['BuildDate', 'integer year'],
+      ['BuildTime', 'integer hour'], ['AddSeconds', 'possibly fractional'],
+      ['AddSecondsTSTZ', 'not finite'], ['BuildTimestampTZ', 'must be an integer'],
+    ]) {
+      assert.ok(items.get(label).documentation.value.includes(text), `${label}: completion`);
+      assert.ok(hover(label).contents.value.includes(text), `${label}: hover`);
+    }
+  }],
   ['no #Missing elsewhere', () => {
     for (const prefix of [
       'Numerical x = ', 'Numerical x = EQ(Age ', 'Numerical x = EQ(Age, 3, ', 'Categorical c = Concat("a", ',

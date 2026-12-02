@@ -1,9 +1,10 @@
 /**
- * The variables that can be proposed for an operand being typed in a rule call.
+ * The variables that can be proposed for a dictionary key or an operand in a rule call.
  *
  * Free of any VS Code dependency: functions take the text of the document and an offset.
  */
 import { partialOperand } from './completion-context';
+import { isNameToken, tokenName } from './kdic-lexer';
 import type { RuleMaps } from './rule-maps';
 import { operandSiteAt } from './validation/operand-site';
 import { scanDocument } from './validation/scan-document';
@@ -18,6 +19,41 @@ export interface OperandVariables {
   expected: string;
   /** How a message calls the dictionary that declares them. */
   label: string;
+}
+
+/**
+ * The native categorical variables for a dictionary key at `offset`, or undefined outside a key list.
+ * The header may be incomplete while being edited, so its tokens are checked independently of its validity.
+ */
+export function keyVariablesAt(text: string, offset: number): OperandVariables | undefined {
+  const { tokens, structure } = scanDocument(text);
+  const dictionary = structure.dictionaries.find(candidate =>
+    candidate.header.keyword && candidate.header.name
+    && candidate.header.name.end <= offset && offset <= tokens[candidate.openIndex].start);
+  if (!dictionary) { return undefined; }
+  const header = dictionary.headerTokens;
+  const start = header.indexOf(dictionary.header.keyword!);
+  const keyTokens = header.slice(start + 2);
+  if (keyTokens[0]?.text !== '(' || keyTokens[0].end > offset) { return undefined; }
+
+  const current = keyTokens.find(token => token.start < offset && token.end >= offset
+    && (token.kind === 'identifier' || token.kind === 'quotedIdentifier'));
+  const before = keyTokens.slice(1).filter(token => token.end <= offset && token !== current);
+  for (let index = 0; index < before.length; index++) {
+    if (index % 2 === 0 ? !isNameToken(before[index]) : before[index].text !== ',') { return undefined; }
+  }
+  if (before.length % 2 !== 0) { return undefined; }
+  if (keyTokens.some(token => token.start < offset && token.end > offset && token !== current)) { return undefined; }
+
+  const used = new Set(keyTokens.slice(1).filter(token => token !== current && isNameToken(token)).map(tokenName));
+  return {
+    variables: dictionary.declarations.filter(declaration =>
+      declaration.type.text === 'Categorical' && declaration.equalsIndex === undefined && !used.has(declaration.nameText)
+      && !dictionary.blocks.some(block => block.equalsIndex !== undefined && block.members.includes(declaration))),
+    blocks: [],
+    expected: 'Categorical',
+    label: 'this dictionary',
+  };
 }
 
 /**

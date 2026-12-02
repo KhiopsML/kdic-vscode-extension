@@ -7,9 +7,9 @@ import {
   isInMetadataKey, isInsideDictionaryBlock, partialOperand,
 } from './completion-context';
 import { DERIVATION_RULES, type DerivationRule } from './derivation-rules';
-import { tokenName } from './kdic-lexer';
+import { tokenName, tokenizeKdic } from './kdic-lexer';
 import { encodeIdentifier, extractDictionaryNames, FORMAT_METADATA_KEYS } from './kdic-syntax';
-import { operandVariablesAt, type OperandVariables } from './operand-completion';
+import { keyVariablesAt, operandVariablesAt, type OperandVariables } from './operand-completion';
 import { RULE_MAPS } from './rule-maps';
 import {
   ADVANCED_TYPES, KEYWORDS, METADATA_KEYS, MISSING_VALUE, NATIVE_TYPES, type LanguageEntry,
@@ -129,6 +129,13 @@ function provideCompletionItems(document: vscode.TextDocument, position: vscode.
   const textBeforeCursor = analyzed ? document.getText(new vscode.Range(new vscode.Position(0, 0), position)) : '';
   const insideDictionary = !analyzed || isInsideDictionaryBlock(textBeforeCursor);
 
+  // A dictionary header's key fields name its native categorical variables, not keywords or rules.
+  if (!insideDictionary && textBeforeCursor.includes('(')) {
+    if (tokenizeKdic(linePrefix).some(token => token.kind === 'comment')) { return []; }
+    const found = keyVariablesAt(document.getText(), document.offsetAt(position));
+    if (found) { return variableItems(found, partialOperand(linePrefix).word, position, line[position.character]); }
+  }
+
   // On the key of a metadata tag: the format keys, which only variables of a dictionary can carry.
   if (isInMetadataKey(linePrefix)) { return insideDictionary ? metadataKeyItems(linePrefix) : []; }
 
@@ -183,7 +190,7 @@ export function registerLanguageFeatures(context: vscode.ExtensionContext): void
     vscode.languages.registerCompletionItemProvider(
       { language: 'kdic' },
       { provideCompletionItems },
-      '(', ' ', '\t', '<', '#', '.', // trigger characters
+      '(', ',', ' ', '\t', '<', '#', '.', // trigger characters
     ),
     vscode.languages.registerHoverProvider({ language: 'kdic' }, {
       provideHover(document, position) {

@@ -6,6 +6,7 @@ const Module = require('module');
 
 let completionProvider;
 let hoverProvider;
+let completionTriggers;
 const disposable = {};
 class Position {
   constructor(line, character) { this.line = line; this.character = character; }
@@ -30,7 +31,9 @@ const vscode = {
   SnippetString: StringValue,
   CompletionItemKind: { Keyword: 0, TypeParameter: 1, Function: 2, Class: 3, Property: 4, Constant: 5, Variable: 6 },
   languages: {
-    registerCompletionItemProvider: (_selector, provider) => { completionProvider = provider; return disposable; },
+    registerCompletionItemProvider: (_selector, provider, ...triggers) => {
+      completionProvider = provider; completionTriggers = triggers; return disposable;
+    },
     registerHoverProvider: (_selector, provider) => { hoverProvider = provider; return disposable; },
   },
 };
@@ -297,6 +300,50 @@ const tests = [
     assert.strictEqual(other.sortText, '1zones');
   }],
   ['top level', () => assert.deepStrictEqual(completions('', ''), ['Dictionary', 'Root', 'Unused'])],
+  ['dictionary key fields are native categorical variables of that dictionary', () => {
+    const after = `)
+{
+  Categorical id;
+  Unused Categorical code;
+  Numerical number;
+  Categorical calculated = Concat(id, code);
+  Categorical \`name with spaces\`;
+  {
+    Categorical sparse; <VarKey="sparse">
+  } block = CopyBlock(other);
+};
+Dictionary Other { Categorical other; };`;
+    for (const prefix of ['Root Dictionary Main (', 'Root Dictionary Main (co']) {
+      assert.deepStrictEqual(completions(prefix, '', after), ['id', 'code', 'name with spaces'], prefix);
+    }
+    const [item] = completionItems('Dictionary Main (', '', after).filter(candidate => candidate.label === 'name with spaces');
+    assert.strictEqual(item.insertText, '`name with spaces`');
+    assert.strictEqual(item.detail, 'Categorical');
+  }],
+  ['dictionary key completion works with an unfinished header and after a comma', () => {
+    assert.ok(completionTriggers.includes(','));
+    const after = '\n{\n Categorical id;\n Categorical code;\n};';
+    assert.deepStrictEqual(completions('Dictionary Main (id,', '', after), ['code']);
+    assert.deepStrictEqual(completions('Dictionary Main (', '', after), ['id', 'code']);
+  }],
+  ['dictionary keys exclude other listed fields and replace quoted prefixes', () => {
+    const after = '`, code) { Categorical id; Categorical code; Categorical `name with spaces`; };';
+    const prefix = 'Dictionary Main (id, `nam';
+    const items = completionItems(prefix, '', after);
+    assert.deepStrictEqual(items.map(item => item.label), ['name with spaces']);
+    assert.strictEqual(items[0].range.start.character, prefix.length - 4);
+    assert.strictEqual(items[0].range.end.character, prefix.length + 1);
+    assert.deepStrictEqual(completions('Dictionary Main (id, ', '', 'code) { Categorical id; Categorical code; };'), []);
+    assert.deepStrictEqual(completions('Dictionary Main (id', '', ', code) { Categorical id; Categorical code; };'), ['id']);
+  }],
+  ['multiline key lists, comments and quoted delimiters', () => {
+    const before = 'Dictionary Main (\n  `id (part)`, // previous key\n';
+    const after = '\n) { Categorical `id (part)`; Categorical code; };';
+    assert.deepStrictEqual(completions('  ', before, after), ['code']);
+    assert.deepStrictEqual(completions('  // comment', before, after), []);
+    assert.deepStrictEqual(completions('  # comment', before, after), []);
+    assert.deepStrictEqual(completions('Dictionary Main (id ', '', ') { Categorical id; };'), ['Dictionary', 'Root', 'Unused']);
+  }],
   ['relation target', () => {
     assert.deepStrictEqual(completions('Table( ', '// Dictionary Hidden\nDictionary Other {};\nDictionary Main\n{\n'), ['Other', 'Main']);
   }],

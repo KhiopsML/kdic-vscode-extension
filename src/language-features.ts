@@ -10,7 +10,7 @@ import { DERIVATION_RULES, type DerivationRule } from './derivation-rules';
 import { tokenName, tokenizeKdic } from './kdic-lexer';
 import { encodeIdentifier, extractDictionaryNames, FORMAT_METADATA_KEYS } from './kdic-syntax';
 import { keyVariablesAt, operandVariablesAt, type OperandVariables } from './operand-completion';
-import { RULE_MAPS } from './rule-maps';
+import { isConcreteType, RULE_MAPS } from './rule-maps';
 import {
   ADVANCED_TYPES, KEYWORDS, METADATA_KEYS, MISSING_VALUE, NATIVE_TYPES, type LanguageEntry,
 } from './language-data';
@@ -81,9 +81,8 @@ function dictionaryNameItems(document: vscode.TextDocument): vscode.CompletionIt
 }
 
 /**
- * The variables and variable blocks an operand can name. Those of the type the rule expects come first
- * (a block when it expects one). A name that has to be written between backquotes is inserted so; when
- * the user already typed the opening backquote, the name replaces it, and the closing one that VS Code added.
+ * The variables and variable blocks compatible with the expected operand type. Names needing backquotes are
+ * inserted with them, replacing an opening backquote and the closing one VS Code added, if present.
  */
 function variableItems(found: OperandVariables, typedWord: string, position: vscode.Position, next: string): vscode.CompletionItem[] {
   const start = new vscode.Position(position.line, position.character - typedWord.length);
@@ -91,7 +90,7 @@ function variableItems(found: OperandVariables, typedWord: string, position: vsc
     ? new vscode.Range(start, new vscode.Position(position.line, position.character + (next === '`' ? 1 : 0)))
     : undefined;
 
-  const makeItem = (name: string, detail: string, what: string, expected: boolean): vscode.CompletionItem => {
+  const makeItem = (name: string, detail: string, what: string): vscode.CompletionItem => {
     const item = new vscode.CompletionItem(name, vscode.CompletionItemKind.Variable);
     item.detail = detail;
     item.documentation = new vscode.MarkdownString(`${what} of ${found.label}.`);
@@ -100,18 +99,29 @@ function variableItems(found: OperandVariables, typedWord: string, position: vsc
       item.insertText = written;
       item.filterText = written;
     }
-    item.sortText = `${expected ? 0 : 1}${name}`;
     if (range) { item.range = range; }
     return item;
   };
 
-  const variables = found.variables.map(declaration => {
-    const target = declaration.relationTarget ? `(${tokenName(declaration.relationTarget)})` : '';
-    const expected = found.expected === 'any' || declaration.type.text === found.expected;
-    return makeItem(declaration.nameText, `${declaration.type.text}${target}`, 'Variable', expected);
-  });
-  const blockExpected = found.expected === 'any' || found.expected.startsWith('Block');
-  return [...variables, ...found.blocks.map(block => makeItem(block.nameText, 'Block', 'Variable block', blockExpected))];
+  const variables = found.variables
+    .filter(declaration => found.expected === 'any' || declaration.type.text === found.expected)
+    .map(declaration => {
+      const target = declaration.relationTarget ? `(${tokenName(declaration.relationTarget)})` : '';
+      return makeItem(declaration.nameText, `${declaration.type.text}${target}`, 'Variable');
+    });
+  const blockType = /^Block\((.+)\)$/.exec(found.expected)?.[1];
+  const blocks = found.blocks.filter(block => found.expected === 'any' || (blockType !== undefined
+    && (block.members.length === 0 || block.members.some(member => member.type.text === blockType))));
+  return [...variables, ...blocks.map(block => makeItem(block.nameText, 'Block', 'Variable block'))];
+}
+
+/** Nested rules with a known incompatible return type cannot be operands of this type. */
+function ruleFitsOperand(rule: DerivationRule, expected: string | undefined): boolean {
+  if (expected === undefined) { return true; }
+  if (RULE_MAPS.disallowAsOperand.has(rule.label)) { return false; }
+  if (rule.returnType === 'any' || RULE_MAPS.unverifiedRules.has(rule.label)) { return true; }
+  const required = expected.startsWith('Block(') ? 'Structure' : expected;
+  return (!isConcreteType(required) && required !== 'Structure') || rule.returnType.split('|').includes(required);
 }
 
 /** What to suggest at `position`, depending on where in the file the cursor is. */
@@ -163,8 +173,8 @@ function provideCompletionItems(document: vscode.TextDocument, position: vscode.
       items.push(entryItem(type, vscode.CompletionItemKind.TypeParameter));
     }
   }
-  // Rules are always offered: after `=`, and when naming a rule on a derived variable's line.
-  items.push(...DERIVATION_RULES.map(ruleItem));
+  // Outside an operand, all rules are offered; inside one, omit known incompatible results.
+  items.push(...DERIVATION_RULES.filter(rule => ruleFitsOperand(rule, operandType)).map(ruleItem));
   if (missingAllowed) { items.push(missingValueItem(position, '')); }
 
   // The variables of the scope the operand is in, which the rule resolves as the validator does.

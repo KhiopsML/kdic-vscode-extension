@@ -43,7 +43,7 @@ Context-aware completions:
 | Dictionary key fields       | Non-derived categorical variables declared in that dictionary, excluding keys already listed |
 | After `<` (metadata key)    | `DateFormat`, `TimeFormat`, `TimestampFormat`, `TimestampTZFormat` — the key of the line's type first |
 | Numerical operand of a rule | `#Missing`, when the cursor follows `(` or `,` and the rule expects a `Numerical` there |
-| Operand of a rule           | The variables and variable blocks of the dictionary the operand is resolved in (the secondary table for aggregations, `TableSelection`, `GetValue*`, …), those of the expected type first; each `.` goes one scope up |
+| Operand of a rule           | Compatible variables and variable blocks of the dictionary the operand is resolved in (the secondary table for aggregations, `TableSelection`, `GetValue*`, …); each `.` goes one scope up. Nested rules with incompatible known return types are omitted |
 
 Documents over 1,000,000 characters are completed from the line only.
 

@@ -150,8 +150,8 @@ const tests = [
     assert.ok(completions('    ', 'Dictionary Main\n{\n  Numerical x = Sum(Age, // note\n').includes('#Missing'));
   }],
   ['missing-value documentation in completion and hover', () => {
-    const items = new Map(completionItems('Numerical x = EQ(Age, ').map(item => [item.label, item]));
-    const missing = items.get('#Missing').documentation.value;
+    const items = new Map(completionItems('Numerical x = ').map(item => [item.label, item]));
+    const missing = completionItems('Numerical x = EQ(Age, ').find(item => item.label === '#Missing').documentation.value;
     for (const text of ['equals itself', 'EQ(value, #Missing)', 'RecodeMissing']) {
       assert.ok(missing.includes(text), text);
     }
@@ -216,15 +216,35 @@ const tests = [
   ['variables of the dictionary', () => {
     const items = completionItems('Numerical x = Sum(', VARIABLES.before, VARIABLES.after);
     const variables = items.filter(item => item.kind === 6);
-    assert.deepStrictEqual(variables.map(item => item.label), ['id', 'age', 'other']);   // not x, whose derivation this is
+    assert.deepStrictEqual(variables.map(item => item.label), ['age']); // not x, whose derivation this is
     assert.ok(items.some(item => item.label === 'TableCount'), 'the rules are still offered');
     assert.ok(!items.some(item => item.label === 'Numerical'), 'no type in a derivation');
     const byName = Object.fromEntries(variables.map(item => [item.label, item]));
     assert.strictEqual(byName.age.detail, 'Numerical');
-    assert.strictEqual(byName.other.detail, 'Entity(Other)');
-    // The variables of the expected type sort first.
-    assert.ok(byName.age.sortText < byName.id.sortText, 'a Numerical comes before a Categorical where one is expected');
     assert.ok(variables.every(item => item.documentation.value === 'Variable of this dictionary.'));
+  }],
+  ['relation operands use their declared type', () => {
+    const before = `${VARIABLES.before}  Table(Other) rows;\n`;
+    const table = completionItems('Numerical x = TableCount(', before, VARIABLES.after).filter(item => item.kind === 6);
+    assert.deepStrictEqual(table.map(item => item.label), ['rows']);
+    assert.strictEqual(table[0].detail, 'Table(Other)');
+    const entity = completionItems('Numerical x = GetValue(', before, VARIABLES.after).filter(item => item.kind === 6);
+    assert.deepStrictEqual(entity.map(item => item.label), ['other']);
+    assert.strictEqual(entity[0].detail, 'Entity(Other)');
+  }],
+  ['nested rules match the expected type, retaining unknown and union results', () => {
+    const numerical = completions('Numerical x = Sum(', VARIABLES.before, VARIABLES.after);
+    assert.ok(numerical.includes('Sum') && numerical.includes('If') && numerical.includes('Copy'));
+    assert.ok(!numerical.includes('Concat') && !numerical.includes('BuildEntity'));
+    const categorical = completions('Categorical x = Concat(', VARIABLES.before, VARIABLES.after);
+    assert.ok(categorical.includes('Concat') && categorical.includes('If') && categorical.includes('Copy'));
+    assert.ok(!categorical.includes('Sum'));
+    const any = completions('Numerical x = Copy(', VARIABLES.before, VARIABLES.after);
+    assert.ok(any.includes('Sum') && any.includes('Concat') && any.includes('age') && any.includes('id'));
+    assert.ok(!any.includes('BuildEntity'), 'rules forbidden as operands are not proposed');
+    const table = completions('Numerical x = TableCount(', VARIABLES.before, VARIABLES.after);
+    assert.ok(table.includes('TableSelection') && !table.includes('Sum') && !table.includes('BuildTableView'));
+    assert.ok(table.includes('BuildTemporalJoin'), 'unverified rules remain available');
   }],
   ['variables on a continuation line and after a name started', () => {
     for (const [prefix, before] of [
@@ -232,31 +252,31 @@ const tests = [
       ['Numerical x = Sum(ag', VARIABLES.before],
     ]) {
       const labels = completions(prefix, before, VARIABLES.after);
-      assert.ok(labels.includes('age') && labels.includes('id'), prefix);
+      assert.ok(labels.includes('age') && !labels.includes('id'), prefix);
     }
   }],
   ['variables of the table of the first operand', () => {
     const items = completionItems('Numerical x = TableMean(other, ', VARIABLES.before, VARIABLES.after);
     const variables = items.filter(item => item.kind === 6);
-    assert.deepStrictEqual(variables.map(item => item.label), ['amount', 'unit shop']);
+    assert.deepStrictEqual(variables.map(item => item.label), ['amount']);
     assert.ok(variables.every(item => item.documentation.value === "Variable of dictionary 'Other'."));
   }],
   ['variables behind a dot are those of the scope above', () => {
     const items = completionItems('Numerical x = TableMean(other, GE(amount, .', VARIABLES.before, VARIABLES.after);
     const labels = items.map(item => item.label);
-    assert.deepStrictEqual(items.filter(item => item.kind === 6).map(item => item.label), ['id', 'age', 'other']);
-    assert.ok(labels.includes('Concat'), 'a call can follow a dot');
+    assert.deepStrictEqual(items.filter(item => item.kind === 6).map(item => item.label), ['age']);
+    assert.ok(labels.includes('Sum') && !labels.includes('Concat'), 'a compatible call can follow a dot');
     assert.ok(!labels.includes('Numerical') && !labels.includes('#Missing'), 'neither a type nor #Missing follows a dot');
   }],
   ['a name that needs backquotes is inserted with them', () => {
-    const [item] = completionItems('Numerical x = TableMean(other, ', VARIABLES.before, VARIABLES.after).filter(candidate => candidate.label === 'unit shop');
+    const [item] = completionItems('Categorical x = GetValueC(other, ', VARIABLES.before, VARIABLES.after).filter(candidate => candidate.label === 'unit shop');
     assert.strictEqual(item.insertText, '`unit shop`');
     assert.strictEqual(item.filterText, '`unit shop`');
     const [plain] = completionItems('Numerical x = TableMean(other, ', VARIABLES.before, VARIABLES.after).filter(candidate => candidate.label === 'amount');
     assert.strictEqual(plain.insertText, undefined);
   }],
   ['an opening backquote already typed is replaced, with the closing one', () => {
-    const prefix = 'Numerical x = TableMean(other, `un';
+    const prefix = 'Categorical x = GetValueC(other, `un';
     const [item] = completionItems(prefix, VARIABLES.before, '`)\n};\n\nDictionary Other\n{\n  Numerical amount;\n  Categorical `unit shop`;\n};')
       .filter(candidate => candidate.label === 'unit shop');
     assert.strictEqual(item.range.start.character, prefix.length - 3);
@@ -287,17 +307,20 @@ const tests = [
     const small = `${VARIABLES.before}${'  Numerical filler;\n'.repeat(1000)}`;
     assert.ok(completions('Numerical x = Sum(', small, VARIABLES.after).includes('age'));
   }],
-  ['variable blocks are offered, first where a block is expected', () => {
-    const before = `${VARIABLES.before}  {\n    Numerical a; <VarKey="a">\n  } zones;\n  {\n    Numerical b; <VarKey="a">\n`;
+  ['variable blocks match the expected block type', () => {
+    const before = `${VARIABLES.before}  {\n    Numerical a; <VarKey="a">\n  } zones;\n  {\n    Categorical c; <VarKey="a">\n  } categories;\n  {\n    Numerical b; <VarKey="a">\n`;
     const items = completionItems('  } Copy = CopyBlock(', before, VARIABLES.after);
     const byName = Object.fromEntries(items.filter(item => item.kind === 6).map(item => [item.label, item]));
     assert.strictEqual(byName.zones.detail, 'Block');
     assert.strictEqual(byName.zones.documentation.value, 'Variable block of this dictionary.');
-    assert.ok(byName.zones.sortText < byName.age.sortText, 'a block comes before a Numerical where a block is expected');
+    assert.ok(!byName.age && !byName.categories, 'neither plain variables nor incompatible blocks are offered');
     assert.ok(!byName.Copy, 'not the block whose derivation this is');
-    const [other] = completionItems('Numerical x = Sum(', before, VARIABLES.after).filter(item => item.label === 'zones');
-    assert.ok(other.sortText > '0zones', 'a block comes after the variables where a Numerical is expected');
-    assert.strictEqual(other.sortText, '1zones');
+    assert.ok(!completions('Numerical x = Sum(', before, VARIABLES.after).includes('zones'));
+    const categorical = completions('  } Copy = CopyBlockC(', before, VARIABLES.after);
+    assert.ok(categorical.includes('categories') && !categorical.includes('zones'));
+    assert.ok(categorical.includes('CopyBlockC') && !categorical.includes('Sum'));
+    const any = completions('Numerical x = Copy(', before, VARIABLES.after);
+    assert.ok(any.includes('categories') && any.includes('zones') && any.includes('age'));
   }],
   ['top level', () => assert.deepStrictEqual(completions('', ''), ['Dictionary', 'Root', 'Unused'])],
   ['dictionary key fields are native categorical variables of that dictionary', () => {

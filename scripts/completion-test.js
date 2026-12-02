@@ -145,6 +145,11 @@ const tests = [
     const [item] = completionItems('Numerical x = EQ(Age, ').filter(candidate => candidate.label === '#Missing');
     assert.strictEqual(item.range, undefined);
   }],
+  ['fixed-arity rules stop suggesting operands while variadic rules continue', () => {
+    assert.ok(completions('Numerical x = Diff(age, ').includes('Sum'));
+    assert.deepStrictEqual(completions('Numerical x = Diff(age, amount, '), []);
+    assert.ok(completions('Numerical x = Sum(age, amount, ').includes('Sum'));
+  }],
   ['#Missing on a continuation line', () => {
     assert.ok(completions('    ', 'Dictionary Main\n{\n  Numerical x = Sum(Age,\n').includes('#Missing'));
     assert.ok(completions('    ', 'Dictionary Main\n{\n  Numerical x = Sum(Age, // note\n').includes('#Missing'));

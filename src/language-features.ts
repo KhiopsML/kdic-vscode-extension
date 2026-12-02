@@ -151,6 +151,7 @@ function provideCompletionItems(document: vscode.TextDocument, position: vscode.
 
   // Where an operand starts in a call of a known rule: the type it expects is known.
   const operandType = analyzed && insideDictionary ? expectedOperandType(textBeforeCursor, RULE_MAPS.paramTypes) : undefined;
+  if (operandType === null) { return []; }
   const typed = partialOperand(linePrefix);
   // A dot anywhere else is a decimal point or text, which asks for nothing.
   if (/\.\s*$/.test(linePrefix) && operandType === undefined) { return []; }

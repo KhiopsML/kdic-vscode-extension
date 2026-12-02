@@ -5,6 +5,8 @@ const assert = require('assert');
 const {
   analyzeCompletionPrefix, declaredTypeOnLine, expectedOperandType, hashWordBeforeCursor, isInMetadataKey, partialOperand,
 } = require('../out/completion-context');
+const { DERIVATION_RULES } = require('../out/derivation-rules');
+const { RULE_MAPS } = require('../out/rule-maps');
 
 const cases = [
   ['"a//b= "', false, false],
@@ -100,6 +102,7 @@ for (const [prefix, expected] of partialCases) {
 
 const paramTypes = new Map([
   ['EQ', ['Numerical', 'Numerical']],
+  ['Diff', ['Numerical', 'Numerical']],
   ['Min', ['Numerical', '...']],
   ['Concat', ['Categorical', '...']],
   ['SwitchC', ['Numerical', 'Categorical', 'Categorical', '...']],
@@ -128,7 +131,8 @@ const operandCases = [
   ['Numerical x = Ignore(Age, ', 'Numerical'],
   ['Numerical x = Deploy(grid, ', 'Numerical'],
   ['Numerical x = Deploy(grid, 1, ', undefined],          // `...` repeats nothing after an `any` parameter
-  ['Numerical x = EQ(Age, 3, ', undefined],             // more arguments than parameters
+  ['Numerical x = EQ(Age, 3, ', null],                  // a known fixed-arity rule has no third operand
+  ['Numerical x = Diff(Age, 3, ', null],
   ['Numerical x = EQ(Age ', undefined],                 // not at the start of an operand
   ['Numerical x = EQ(Age, 3 ', undefined],
   ['Numerical x = EQ(Age, "a, ', undefined],            // in a string
@@ -153,5 +157,15 @@ const operandCases = [
 ];
 for (const [text, expected] of operandCases) {
   assert.strictEqual(expectedOperandType(text, paramTypes), expected, `expectedOperandType(${JSON.stringify(text)})`);
+}
+
+for (const rule of DERIVATION_RULES) {
+  const types = RULE_MAPS.paramTypes.get(rule.label);
+  const varargs = types.indexOf('...');
+  const fixedArguments = varargs === -1 ? types.length : varargs;
+  const argumentsWritten = Array(fixedArguments).fill('value').join(', ');
+  const text = `Numerical x = ${rule.label}(${argumentsWritten}, `;
+  const expected = expectedOperandType(text, RULE_MAPS.paramTypes);
+  assert.strictEqual(expected === null, varargs === -1, `${rule.label}: operand arity from ${rule.signature}`);
 }
 console.log(`Completion context tests passed (${cases.length + metadataKeyCases.length + declaredTypeCases.length + hashWordCases.length + operandCases.length + partialCases.length} cases).`);

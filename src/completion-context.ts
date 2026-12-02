@@ -129,19 +129,19 @@ export function partialOperand(prefix: string): { length: number; dots: number; 
 
 /**
  * The type that the rule call enclosing the cursor expects for the operand about to be written,
- * or undefined when the cursor is not where an operand starts (right after `(` or `,`), is in
- * quoted text, or the rule is unknown. `paramTypes` is `RuleMaps.paramTypes`.
+ * undefined when its type or rule is unknown or the cursor is not at an operand, and null when a known
+ * fixed-arity rule has no operand at this position. `paramTypes` is `RuleMaps.paramTypes`.
  */
 export function expectedOperandType(
   textBeforeCursor: string,
   paramTypes: ReadonlyMap<string, readonly string[]>,
-): string | undefined {
+): string | null | undefined {
   const { calls, inQuote, atOperandStart } = scanCalls(textBeforeCursor.slice(0, textBeforeCursor.length - partialOperand(textBeforeCursor).length));
   const call = calls[calls.length - 1];
   const types = call?.rule === undefined ? undefined : paramTypes.get(call.rule);
-  return inQuote || !atOperandStart || !call || call.outputMapping || !types
-    ? undefined
-    : parameterTypeAt(types, call.argument);
+  if (inQuote || !atOperandStart || !call || call.outputMapping || !types) { return undefined; }
+  if (!types.includes('...') && call.argument >= types.length) { return null; }
+  return parameterTypeAt(types, call.argument);
 }
 
 /** The variable type that starts the line (`Date` in `Unused Date d ;`), if any. */

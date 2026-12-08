@@ -5,6 +5,8 @@ Notable changes to the Khiops Dictionary extension are documented here.
 ## Unreleased
 
 - Clarify missing-value handling, rule results, and date/time operand constraints in completion and hover using the upcoming Khiops documentation. Some behavior may differ in installed Khiops versions.
+- Complete dictionary-key operands with categorical variables, filter derivation operand suggestions by expected type, and stop suggesting operands once a fixed-arity rule is complete.
+- Capture Khiops logs through standard output on Windows.
 
 ## 0.3.0 - 2026-11-26
 
@@ -23,3 +25,19 @@ Notable changes to the Khiops Dictionary extension are documented here.
 - Complete variables and variable blocks in the appropriate operand scope, and offer `#Missing` for numerical operands.
 - Validate and complete date and time format metadata.
 - Improve the positioning of native Khiops diagnostics for table-rule operands.
+
+## 0.1.2
+
+- Harden built-in dictionary validation and Khiops executable discovery.
+- Improve capture and positioning of native Khiops diagnostics, including on Windows.
+
+## 0.1.1
+
+- Fix Windows path quoting and settings precedence, and refine extension configuration and Khiops validation.
+
+## 0.1.0
+
+- Introduce the Khiops Dictionary language support for `.kdic` files, including syntax highlighting, snippets, completion, and hover.
+- Add built-in diagnostics for dictionary structure, metadata, variable declarations, and derivation-rule types, plus a smoke-test suite.
+- Add configurable Khiops validation on save, executable paths, runtime settings, and debug traces.
+- Expand the derivation-rule catalogue and reduce false diagnostics in quoted text and comments.

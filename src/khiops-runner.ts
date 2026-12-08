@@ -117,32 +117,25 @@ function buildCheckScenario(dictionaryPath: string): string {
   ].join('\n');
 }
 
-/** Everything a batch run printed (standard output and error, plus the error log on Windows), and how it ended. */
+/** Everything a batch run printed on standard output and error, and how it ended. */
 export interface KhiopsProcessResult {
   output: string;
   error: cp.ExecFileException | null;
 }
 
-/** Runs a batch scenario: writes it to `directory`, which also receives Khiops' log, and runs Khiops on it. */
+/** Writes a batch scenario to `directory` and runs Khiops on it. */
 export async function execKhiops(
   binary: string, directory: string, scenario: string, timeoutMs: number, trace: Trace,
 ): Promise<KhiopsProcessResult> {
   const scenarioFile = path.join(directory, 'scenario.prm');
-  // Windows cannot write the log to /dev/stdout, so it goes to a file that is read back.
-  const logFile = path.join(directory, 'khiops.log');
   fs.writeFileSync(scenarioFile, scenario, 'utf-8');
 
-  const args = ['-b', '-i', scenarioFile, '-e', IS_WINDOWS ? logFile : '/dev/stdout'];
+  const args = ['-b', '-i', scenarioFile, '-e', '/dev/stdout'];
   trace(`[Khiops] Running: ${binary} ${args.join(' ')}`);
   const { stdout, stderr, error } = await execKhiopsProcess(binary, args, { timeout: timeoutMs });
 
-  let log = '';
-  if (IS_WINDOWS) {
-    try { log = fs.readFileSync(logFile, 'utf-8'); }
-    catch { trace(`[Khiops] Could not read output file: ${logFile}`); }
-  }
   if (error) { trace(`[Khiops] Process error: ${error.message}`); }
-  const output = stdout + stderr + log;
+  const output = stdout + stderr;
   trace(output.trim() ? `[Khiops] Output:\n${output}` : '[Khiops] No output captured');
   return { output, error };
 }

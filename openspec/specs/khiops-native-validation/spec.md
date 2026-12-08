@@ -31,11 +31,18 @@ The extension SHALL discover the native binary from an explicit path or platform
 
 #### Scenario: No explicit setting
 - **WHEN** `kdic.khiopsPath` is empty
-- **THEN** discovery checks `KHIOPS_HOME/bin/MODL.exe` on Windows, `/Applications/Khiops.app/Contents/Resources/bin/MODL` on macOS, or `/usr/bin/MODL_openmpi` on Linux
+- **THEN** discovery checks `KHIOPS_HOME/bin/MODL.exe` on Windows, `/Applications/Khiops.app/Contents/Resources/bin/MODL_openmpi` on macOS, or `/usr/bin/MODL_openmpi` on Linux
 
 #### Scenario: Explicit path not found
 - **WHEN** a nonempty explicit path does not resolve to a binary
 - **THEN** discovery does not try the automatic platform locations
+
+### Requirement: Serial execution
+Every invocation of Khiops SHALL set `_KHIOPS_SERIAL_NO_MPI` to `true`, including the version check, to avoid initializing MPI.
+
+#### Scenario: Parent environment sets a different value
+- **WHEN** the extension starts Khiops on any platform
+- **THEN** the process receives `_KHIOPS_SERIAL_NO_MPI=true` even if the parent environment sets another value
 
 ### Requirement: Fallback to built-in validation
 The extension SHALL keep built-in validation when no native binary is available.

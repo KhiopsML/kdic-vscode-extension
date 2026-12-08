@@ -38,7 +38,7 @@ Native validation is enabled by default. Configure the executable path in VS Cod
 
 ```json
 {
-  "kdic.khiopsPath": "/Applications/Khiops.app/Contents/Resources/bin/MODL"
+  "kdic.khiopsPath": "/Applications/Khiops.app/Contents/Resources/bin/MODL_openmpi"
 }
 ```
 
@@ -46,18 +46,20 @@ The setting accepts either the executable path or its containing directory. The 
 
 | Platform | Executable     |
 | -------- | -------------- |
-| macOS    | `MODL`         |
+| macOS    | `MODL_openmpi` |
 | Linux    | `MODL_openmpi` |
 | Windows  | `MODL.exe`     |
 
 Automatic discovery uses the following paths:
 
 1. The explicit `kdic.khiopsPath` setting
-2. `/Applications/Khiops.app/Contents/Resources/bin/MODL` on macOS
+2. `/Applications/Khiops.app/Contents/Resources/bin/MODL_openmpi` on macOS
 3. `/usr/bin/MODL_openmpi` on Linux
 4. `%KHIOPS_HOME%\\bin\\MODL.exe` on Windows
 
 Built-in diagnostics are produced while editing and Khiops runs on an eligible save only when the built-in validator reports no errors. Built-in warnings do not prevent the native run.
+
+Every Khiops invocation sets `_KHIOPS_SERIAL_NO_MPI=true` to avoid initializing MPI.
 
 ### Runtime Version Check
 

@@ -7,6 +7,7 @@ Notable changes to the Khiops Dictionary extension are documented here.
 - Clarify missing-value handling, rule results, and date/time operand constraints in completion and hover using the upcoming Khiops documentation. Some behavior may differ in installed Khiops versions.
 - Complete dictionary-key operands with categorical variables, filter derivation operand suggestions by expected type, and stop suggesting operands once a fixed-arity rule is complete.
 - Capture Khiops logs through standard output on Windows.
+- Find the new macOS `MODL_openmpi` executable and disable MPI initialization for all Khiops runs, preventing macOS crashes and improving performance on Windows and Linux.
 
 ## 0.3.0 - 2026-11-26
 

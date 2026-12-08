@@ -127,16 +127,18 @@ Configuration settings:
 - `kdic.enableKhiopsValidation` (`true` by default): enable or disable native Khiops checks
 - `kdic.runKhiopsOnAutoSave` (`true` by default): also run native Khiops on auto-save; set to `false` for very large dictionary files
 - `kdic.enableDebugTraces` (`false` by default): enable verbose Khiops trace logs in the Output panel
-- `kdic.khiopsPath` (empty by default): path to the Khiops executable or its containing directory. Directory resolution uses `MODL` on macOS, `MODL_openmpi` on Linux, and `MODL.exe` on Windows. On macOS, use `/Applications/Khiops.app/Contents/Resources/bin/MODL` (file) or `/Applications/Khiops.app/Contents/Resources/bin` (directory).
+- `kdic.khiopsPath` (empty by default): path to the Khiops executable or its containing directory. Directory resolution uses `MODL_openmpi` on macOS and Linux, and `MODL.exe` on Windows. On macOS, use `/Applications/Khiops.app/Contents/Resources/bin/MODL_openmpi` (file) or `/Applications/Khiops.app/Contents/Resources/bin` (directory).
 
 Binary discovery order:
 
 1. `kdic.khiopsPath`
 2. `%KHIOPS_HOME%\\bin\\MODL.exe` on Windows
-3. `/Applications/Khiops.app/Contents/Resources/bin/MODL` on macOS
+3. `/Applications/Khiops.app/Contents/Resources/bin/MODL_openmpi` on macOS
 4. `/usr/bin/MODL_openmpi` on Linux
 
 If no binary is found, the extension falls back automatically to built-in validation.
+
+Every Khiops invocation sets `_KHIOPS_SERIAL_NO_MPI=true` to avoid initializing MPI.
 
 Before a binary's first native validation or dictionary creation, the extension runs it with `-v` and compares its full version with the documentation reference stated above. Any difference, including a newer release or a prerelease/build suffix, produces an advisory warning. **Show Output** reveals both versions and the executable path in the **Khiops** output channel. This does not claim incompatibility, change built-in checks or block the requested operation.
 

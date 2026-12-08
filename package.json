@@ -79,7 +79,7 @@
           "type": "string",
           "order": 5,
           "default": "",
-          "description": "Path to the Khiops executable or its containing directory. If a directory is provided, the extension looks for MODL on macOS, MODL_openmpi on Linux, or MODL.exe on Windows. If empty, macOS uses its Khiops.app path, Linux uses /usr/bin/MODL_openmpi, and Windows checks KHIOPS_HOME/bin."
+          "description": "Path to the Khiops executable or its containing directory. If a directory is provided, the extension looks for MODL_openmpi on macOS and Linux, or MODL.exe on Windows. If empty, macOS uses its Khiops.app path, Linux uses /usr/bin/MODL_openmpi, and Windows checks KHIOPS_HOME/bin."
         },
         "kdic.enableKhiopsValidation": {
           "type": "boolean",

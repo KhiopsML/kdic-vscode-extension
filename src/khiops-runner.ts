@@ -15,11 +15,11 @@ export type Trace = (message: string) => void;
 const IS_WINDOWS = process.platform === 'win32';
 
 /** Name of the Khiops executable on this platform. */
-const BINARY_NAME = IS_WINDOWS ? 'MODL.exe' : process.platform === 'darwin' ? 'MODL' : 'MODL_openmpi';
+const BINARY_NAME = IS_WINDOWS ? 'MODL.exe' : 'MODL_openmpi';
 
 /** Where the Khiops installers put the executable on macOS and Linux (Windows uses KHIOPS_HOME). */
 const DEFAULT_LOCATION = process.platform === 'darwin'
-  ? '/Applications/Khiops.app/Contents/Resources/bin/MODL'
+  ? '/Applications/Khiops.app/Contents/Resources/bin/MODL_openmpi'
   : process.platform === 'linux' ? '/usr/bin/MODL_openmpi' : undefined;
 
 /** Time Khiops gets to parse a dictionary file before the run is abandoned. */
@@ -34,10 +34,12 @@ export interface ProcessResult {
 
 /**
  * Runs the Khiops executable with `args` and waits for it to end. Never rejects: a process that cannot
- * be started comes back as `error`. `KHIOPS_PROC_NUMBER=1` keeps Khiops from starting parallel workers.
+ * be started comes back as `error`. Disable MPI initialization and parallel workers on every platform.
  */
 export function execKhiopsProcess(binary: string, args: string[], options: cp.ExecFileOptions): Promise<ProcessResult> {
-  const launch: cp.ExecFileOptions = { ...options, env: { ...process.env, KHIOPS_PROC_NUMBER: '1' } };
+  const launch: cp.ExecFileOptions = {
+    ...options, env: { ...process.env, KHIOPS_PROC_NUMBER: '1', _KHIOPS_SERIAL_NO_MPI: 'true' },
+  };
   let command = binary;
   if (IS_WINDOWS && path.extname(binary).toLowerCase() === '.cmd') { // a batch script needs a shell
     launch.shell = true;

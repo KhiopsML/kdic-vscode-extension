@@ -18,6 +18,7 @@ const fs = require('fs');
 const result = JSON.parse(fs.readFileSync(${JSON.stringify(data)}, 'utf8'));
 if (process.argv.slice(2).join(' ') !== '-v') process.exit(2);
 if (process.env.KHIOPS_PROC_NUMBER !== '1') process.exit(3);
+if (process.env._KHIOPS_SERIAL_NO_MPI !== 'true') process.exit(4);
 if (result.slow) {
   process.on('SIGTERM', () => {});
   setInterval(() => {}, 1000);

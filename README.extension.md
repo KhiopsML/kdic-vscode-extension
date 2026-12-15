@@ -14,7 +14,7 @@ Edit `.kdic` files with syntax highlighting and receive diagnostics directly in 
 - Snippets for common dictionary declarations and table relationships
 - Built-in diagnostics for common structural and type errors
 - Optional native Khiops diagnostics on save or auto-save
-- Create a Khiops dictionary from a data file, with or without a header
+- Create Khiops dictionaries from one or more data files, with a header choice for each
 - Support for single-table and multi-table dictionary files
 
 ## Quick Start
@@ -28,9 +28,9 @@ The extension does not require a Khiops installation for syntax support or built
 
 ## Create a Dictionary from a Data File
 
-With Khiops installed, choose **Create Khiops Dictionary from This File** from the Explorer file context menu, an editor tab's context menu, or the Command Palette. The palette uses the active file, or prompts for a file when no editor is active. Choose whether the first line contains column names or data.
+With Khiops installed, choose **Create Khiops Dictionary from Data** from the Explorer file context menu, an editor tab's context menu, or the Command Palette. The palette uses the active file, or prompts for one file when no editor is active. For each source, choose whether the first line contains column names or data.
 
-The source must be a local file on the extension host, not a `.kdic`. The `.kdic` is created next to it, replacing the source's final extension. You are asked before an existing dictionary is replaced. Errors are shown in a notification; for a failed Khiops run, details are available in the **Khiops** output channel. An existing dictionary is preserved when creation fails. Paths containing line breaks cannot be used. The command uses `kdic.khiopsPath`, or the automatic locations below when it is empty; it is available even when native validation is disabled.
+Sources must be local files on the extension host, not `.kdic` files. For one file, the dictionary is created beside it, replacing its final extension. For several files selected in the Explorer, successfully generated dictionaries are combined into `dictionary.kdic` in the folder of the first selected file. You are asked before an existing destination is replaced. Failed sources are reported, and their full Khiops output is available in the **Khiops** output channel; other sources continue to be processed. If every source fails, no output is written and an existing destination is preserved. Paths containing line breaks cannot be used. The command uses `kdic.khiopsPath`, or the automatic locations below when it is empty; it is available even when native validation is disabled.
 
 ## Native Khiops Validation
 

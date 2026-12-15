@@ -12,9 +12,9 @@ Built-in validation is intentionally best-effort and structural. The native Khio
 
 ### Create a dictionary from a data file
 
-Install Khiops, then choose **Create Khiops Dictionary from This File** from the Explorer file context menu, an editor tab's context menu, or the Command Palette. The palette uses the active file, or prompts for a file when no editor is active. Choose whether the first line contains column names or data.
+Install Khiops, then choose **Create Khiops Dictionary from Data** from the Explorer file context menu, an editor tab's context menu, or the Command Palette. The palette uses the active file, or prompts for one file when no editor is active. For each source, choose whether the first line contains column names or data.
 
-The source must be a local file on the extension host, not a `.kdic`. Khiops creates a `.kdic` beside it, replacing its final extension. The extension asks before replacing an existing dictionary. Errors are shown in a notification; for a failed Khiops run, details are available in the **Khiops** output channel. An existing dictionary is preserved when creation fails. Paths containing line breaks cannot be used.
+The source must be a local file on the extension host, not a `.kdic`. For one file, Khiops creates a `.kdic` beside it, replacing its final extension. For several files selected in the Explorer, the extension combines the dictionaries generated successfully into `dictionary.kdic` in the folder of the first selected file. It asks before replacing an existing destination. Failed sources are reported, and their full Khiops output is available in the **Khiops** output channel; successful sources are still included. If every source fails, no output is written and an existing destination is preserved. Paths containing line breaks cannot be used.
 
 Creation uses `kdic.khiopsPath` or, when it is empty, the platform's automatic location described below. It works independently of `kdic.enableKhiopsValidation`.
 

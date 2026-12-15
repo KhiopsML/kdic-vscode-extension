@@ -7,6 +7,16 @@ const os = require('os');
 const path = require('path');
 const Module = require('module');
 
+const explorerMenus = require('../package.json').contributes.menus['explorer/context']
+  .filter(item => item.command === 'kdic.createDictionaryFromFile');
+const commandTitle = require('../package.json').contributes.commands
+  .find(item => item.command === 'kdic.createDictionaryFromFile').title;
+assert.strictEqual(commandTitle, 'Create Khiops Dictionary from Data');
+assert.strictEqual(explorerMenus.length, 2);
+assert.ok(explorerMenus.some(item => item.when.includes('!listMultiSelection')));
+assert.ok(explorerMenus.some(item => item.when.includes('listMultiSelection')));
+assert.ok(explorerMenus.every(item => item.when.includes('!explorerResourceIsFolder')));
+
 async function main() {
   if (process.platform === 'win32') {
     console.log('Dictionary command mock tests skipped on Windows.');
@@ -18,19 +28,25 @@ async function main() {
   const checked = path.join(root, 'version-checked');
   const one = path.join(root, 'one.txt');
   const two = path.join(root, 'two.txt');
-  const uri = fsPath => ({ scheme: 'file', fsPath });
+  const otherDirectory = path.join(root, 'other');
+  const multiSource = path.join(otherDirectory, 'part.csv');
+  const uri = fsPath => ({ scheme: 'file', fsPath, toString: () => `file://${fsPath}` });
   let command;
   let active;
   let selectedFile;
   let header;
+  let headerChoices;
   let confirmation;
   let binaryPath = binary;
   let mode = 'success';
   let opened;
   let shown;
+  let openCalls = 0;
+  let confirmationCalls = 0;
   const errors = [];
   const output = [];
   const actions = [];
+  const progressMessages = [];
   let versionChecks = 0;
   const vscode = {
     Uri: { file: uri },
@@ -45,15 +61,21 @@ async function main() {
     },
     workspace: {
       getConfiguration: () => ({ get: () => binaryPath }),
-      openTextDocument: async file => { opened = file; return { uri: file }; },
+      openTextDocument: async file => { opened = file; openCalls++; return { uri: file }; },
     },
     window: {
       get activeTextEditor() { return active && { document: { uri: active } }; },
       showOpenDialog: async () => selectedFile ? [selectedFile] : undefined,
-      showQuickPick: async choices => header === undefined ? undefined : choices.find(item => item.headerLineUsed === header),
-      showWarningMessage: async () => confirmation,
+      showQuickPick: async choices => {
+        const choice = headerChoices === undefined ? header : headerChoices.shift();
+        if (headerChoices?.length === 0) { headerChoices = undefined; }
+        return choice === undefined ? undefined : choices.find(item => item.headerLineUsed === choice);
+      },
+      showWarningMessage: async () => { confirmationCalls++; return confirmation; },
       showErrorMessage: async message => { errors.push(message); return undefined; },
-      withProgress: async (_options, run) => run(),
+      withProgress: async (_options, run) => run({
+        report: update => progressMessages.push(update.message),
+      }),
       showTextDocument: async document => { shown = document.uri; },
     },
   };
@@ -61,17 +83,22 @@ async function main() {
 
   fs.writeFileSync(one, 'a\tb\n1\t2\n');
   fs.writeFileSync(two, 'a\tb\n1\t2\n');
+  fs.mkdirSync(otherDirectory);
+  fs.writeFileSync(multiSource, 'a\tb\n1\t2\n');
   fs.writeFileSync(binary, `#!/usr/bin/env node
 const fs = require('fs');
+const path = require('path');
 if (!fs.existsSync(${JSON.stringify(checked)})) {
   console.log('error : Version was not checked before the batch run');
   process.exit(1);
 }
 const scenario = fs.readFileSync(process.argv[4], 'utf8');
 fs.appendFileSync(${JSON.stringify(marker)}, JSON.stringify(scenario) + '\\n');
+const source = scenario.split('\\n').find(line => line.startsWith('SourceDataTable.DatabaseSpec.Data.DatabaseName ')).slice('SourceDataTable.DatabaseSpec.Data.DatabaseName '.length);
+const failures = JSON.parse(process.env.KDIC_COMMAND_FAILURES || '[]');
 const target = scenario.split('\\n').find(line => line.startsWith('ClassFileName ')).slice('ClassFileName '.length);
-if (process.env.KDIC_COMMAND_MODE === 'error') console.log('Khiops.log\\terror : mock creation error');
-else fs.writeFileSync(target, 'Dictionary Mock { Categorical value; };\\n');
+if (process.env.KDIC_COMMAND_MODE === 'error' || failures.includes(source)) console.log('Khiops.log\\terror : mock creation error');
+else fs.writeFileSync(target, '#Khiops 11.0.3-a.0\\n// ' + path.basename(source) + '\\nDictionary Mock { Categorical value; };\\n');
 `, { mode: 0o755 });
 
   const originalLoad = Module._load;
@@ -92,13 +119,17 @@ else fs.writeFileSync(target, 'Dictionary Mock { Categorical value; };\\n');
     Module._load = originalLoad;
   }
   const count = () => fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8').trim().split('\n').length : 0;
-  const scenario = () => JSON.parse(fs.readFileSync(marker, 'utf8').trim().split('\n').at(-1));
+  const scenarios = () => fs.existsSync(marker)
+    ? fs.readFileSync(marker, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse)
+    : [];
+  const scenario = () => scenarios().at(-1);
   const run = async (...args) => {
     if (fs.existsSync(checked)) { fs.unlinkSync(checked); }
     process.env.KDIC_COMMAND_MODE = mode;
     await command(...args);
   };
   const previousMode = process.env.KDIC_COMMAND_MODE;
+  const previousFailures = process.env.KDIC_COMMAND_FAILURES;
   try {
     active = uri(two);
     header = true;
@@ -157,9 +188,81 @@ else fs.writeFileSync(target, 'Dictionary Mock { Categorical value; };\\n');
     assert.ok(errors.some(message => message.includes('mock creation error')));
     assert.ok(output.some(line => line.includes('mock creation error')));
     assert.deepStrictEqual(actions, []);
+
+    mode = 'success';
+    confirmation = 'Replace';
+    headerChoices = [true, false];
+    runs = count();
+    const checksBeforeBatch = versionChecks;
+    await run(uri(one), [uri(one), uri(multiSource)]);
+    assert.strictEqual(count(), runs + 2);
+    assert.strictEqual(versionChecks, checksBeforeBatch + 1);
+    assert.strictEqual(shown.fsPath, path.join(root, 'dictionary.kdic'));
+    const batchScenarios = scenarios().slice(-2);
+    assert.match(batchScenarios[0], /DatabaseName .*one\.txt/);
+    assert.match(batchScenarios[0], /HeaderLineUsed true/);
+    assert.match(batchScenarios[1], /DatabaseName .*part\.csv/);
+    assert.match(batchScenarios[1], /HeaderLineUsed false/);
+    assert.deepStrictEqual(progressMessages.slice(-2), [
+      'Creating dictionary from one.txt', 'Creating dictionary from part.csv',
+    ]);
+    let combined = fs.readFileSync(shown.fsPath, 'utf8');
+    assert.match(combined, /^#Khiops 11\.0\.3-a\.0\n/);
+    assert.strictEqual((combined.match(/^#Khiops .+$/gm) ?? []).length, 1);
+    assert.ok(combined.indexOf('// one.txt') < combined.indexOf('// part.csv'));
+
+    process.env.KDIC_COMMAND_FAILURES = JSON.stringify([multiSource]);
+    headerChoices = [true, false];
+    runs = count();
+    const errorCount = errors.length;
+    const confirmationsBeforePartial = confirmationCalls;
+    const opensBeforePartial = openCalls;
+    await run(uri(one), [uri(one), uri(multiSource)]);
+    assert.strictEqual(count(), runs + 2);
+    assert.strictEqual(confirmationCalls, confirmationsBeforePartial + 1);
+    assert.strictEqual(openCalls, opensBeforePartial + 1);
+    assert.ok(errors.length > errorCount);
+    assert.ok(errors.at(-1).includes('part.csv'));
+    combined = fs.readFileSync(path.join(root, 'dictionary.kdic'), 'utf8');
+    assert.ok(combined.includes('// one.txt'));
+    assert.ok(!combined.includes('// part.csv'));
+
+    process.env.KDIC_COMMAND_FAILURES = JSON.stringify([one, multiSource]);
+    headerChoices = [true, false];
+    runs = count();
+    const previousCombined = fs.readFileSync(path.join(root, 'dictionary.kdic'), 'utf8');
+    const previouslyShown = shown.fsPath;
+    const confirmationsBeforeTotalFailure = confirmationCalls;
+    const opensBeforeTotalFailure = openCalls;
+    const errorsBeforeTotalFailure = errors.length;
+    await run(uri(one), [uri(one), uri(multiSource)]);
+    assert.strictEqual(count(), runs + 2);
+    assert.strictEqual(confirmationCalls, confirmationsBeforeTotalFailure + 1);
+    assert.strictEqual(openCalls, opensBeforeTotalFailure);
+    assert.strictEqual(fs.readFileSync(path.join(root, 'dictionary.kdic'), 'utf8'), previousCombined);
+    assert.strictEqual(shown.fsPath, previouslyShown);
+    assert.ok(errors.length > errorsBeforeTotalFailure);
+    assert.ok(errors.at(-1).includes('one.txt') && errors.at(-1).includes('part.csv'));
+
+    process.env.KDIC_COMMAND_FAILURES = '[]';
+    headerChoices = [true, undefined];
+    runs = count();
+    const confirmationsBeforeCancel = confirmationCalls;
+    const checksBeforeCancel = versionChecks;
+    await run(uri(one), [uri(one), uri(multiSource)]);
+    assert.strictEqual(count(), runs);
+    assert.strictEqual(confirmationCalls, confirmationsBeforeCancel);
+    assert.strictEqual(versionChecks, checksBeforeCancel);
+
+    headerChoices = undefined;
+    runs = count();
+    await run(uri(one), [uri(one), uri(path.join(root, 'existing.kdic'))]);
+    assert.strictEqual(count(), runs);
   } finally {
     if (previousMode === undefined) { delete process.env.KDIC_COMMAND_MODE; }
     else { process.env.KDIC_COMMAND_MODE = previousMode; }
+    if (previousFailures === undefined) { delete process.env.KDIC_COMMAND_FAILURES; }
+    else { process.env.KDIC_COMMAND_FAILURES = previousFailures; }
     fs.rmSync(root, { recursive: true, force: true });
   }
   console.log('Dictionary command mock tests passed.');

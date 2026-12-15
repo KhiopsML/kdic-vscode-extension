@@ -1,6 +1,6 @@
 /**
- * Creating a dictionary from a data file: the Khiops scenario that builds it, and the safe publication
- * of the result, which never leaves a partial file nor touches an existing one when the run fails.
+ * Creating dictionaries from data files: the Khiops scenarios that build them, and safe publication
+ * of single or combined results only after successful runs.
  *
  * Free of any VS Code dependency.
  */
@@ -16,6 +16,31 @@ const CREATION_TIMEOUT_MS = 120_000;
 export type DictionaryCreationResult =
   | { ok: true }
   | { ok: false; reason: string; output: string; errors: string[] };
+
+/** A source file and the header choice to use for its dictionary. */
+export interface DictionaryBatchSource {
+  source: string;
+  headerLineUsed: boolean;
+}
+
+/** Options for a batch run, including a callback when each source starts. */
+export interface DictionaryBatchOptions {
+  binary: string;
+  sources: DictionaryBatchSource[];
+  destination: string;
+  trace: Trace;
+  onSourceStarted?: (source: string) => void;
+}
+
+type DictionarySourceFailure = {
+  source: string;
+  failure: Extract<DictionaryCreationResult, { ok: false }>;
+};
+
+/** Result of building dictionaries for a batch; failures are retained even when other sources succeed. */
+export type DictionaryBatchCreationResult =
+  | { ok: true; failures: DictionarySourceFailure[] }
+  | { ok: false; reason: string; failures: DictionarySourceFailure[] };
 
 function failure(reason: string, output = '', errors: string[] = []): DictionaryCreationResult {
   return { ok: false, reason, output, errors };
@@ -89,6 +114,16 @@ function publish(dictionary: string, destination: string): Promise<void> {
   });
 }
 
+/** Separates Khiops's generated version line from a dictionary without changing its body. */
+function splitKhiopsVersionLine(dictionary: Buffer): { versionLine: Buffer | undefined; body: Buffer } {
+  const lineEnd = dictionary.indexOf(0x0a);
+  const firstLineEnd = lineEnd === -1 ? dictionary.length : lineEnd;
+  const firstLine = dictionary.subarray(0, firstLineEnd).toString('utf8').replace(/\r$/, '');
+  if (!firstLine.startsWith('#Khiops ')) { return { versionLine: undefined, body: dictionary }; }
+  const bodyStart = lineEnd === -1 ? dictionary.length : lineEnd + 1;
+  return { versionLine: dictionary.subarray(0, bodyStart), body: dictionary.subarray(bodyStart) };
+}
+
 /** Builds in a temporary directory, then replaces the destination only on success. */
 export async function createDictionary(
   binary: string, source: string, destination: string, headerLineUsed: boolean, trace: Trace,
@@ -115,5 +150,66 @@ export async function createDictionary(
     });
   } catch (error) {
     return failure(`Unable to create dictionary ${destination}: ${errorText(error)}`);
+  }
+}
+
+/**
+ * Builds each source independently and publishes a combined dictionary only if at least one succeeds.
+ * If every run fails, the destination is left untouched.
+ */
+export async function createDictionaries({
+  binary, sources, destination, trace, onSourceStarted,
+}: DictionaryBatchOptions): Promise<DictionaryBatchCreationResult> {
+  if (!sources.length) {
+    return { ok: false, reason: 'No data files were selected.', failures: [] };
+  }
+  const problem = scenarioPathProblem(...sources.map(({ source }) => source), destination, os.tmpdir());
+  if (problem) { return { ok: false, reason: problem, failures: [] }; }
+
+  try {
+    return await withTemporaryDirectory(os.tmpdir(), 'kdic-create-', async directory => {
+      const dictionaries: string[] = [];
+      const failures: DictionarySourceFailure[] = [];
+      for (const [index, item] of sources.entries()) {
+        const dictionary = path.join(directory, `dictionary-${index}.kdic`);
+        let result: DictionaryCreationResult;
+        onSourceStarted?.(item.source);
+        try {
+          result = await createDictionary(binary, item.source, dictionary, item.headerLineUsed, trace);
+        } catch (error) {
+          result = failure(`Unable to create dictionary from ${item.source}: ${errorText(error)}`);
+        }
+        if (result.ok) { dictionaries.push(dictionary); }
+        else { failures.push({ source: item.source, failure: result }); }
+      }
+
+      if (!dictionaries.length) {
+        return { ok: false, reason: 'Khiops could not create a dictionary from any selected source.', failures };
+      }
+
+      try {
+        const parts: Buffer[] = [];
+        let versionLine: Buffer | undefined;
+        for (const dictionary of dictionaries) {
+          const separated = splitKhiopsVersionLine(fs.readFileSync(dictionary));
+          versionLine ??= separated.versionLine;
+          const previous = parts[parts.length - 1];
+          if (previous?.length && previous[previous.length - 1] !== 0x0a) { parts.push(Buffer.from('\n')); }
+          parts.push(separated.body);
+        }
+        if (versionLine && parts.some(part => part.length)) {
+          if (versionLine[versionLine.length - 1] !== 0x0a) { versionLine = Buffer.concat([versionLine, Buffer.from('\n')]); }
+          parts.unshift(versionLine);
+        }
+        const combined = path.join(directory, 'combined.kdic');
+        fs.writeFileSync(combined, Buffer.concat(parts));
+        await publish(combined, destination);
+        return { ok: true, failures };
+      } catch (error) {
+        return { ok: false, reason: `Unable to create dictionary ${destination}: ${errorText(error)}`, failures };
+      }
+    });
+  } catch (error) {
+    return { ok: false, reason: `Unable to create dictionary ${destination}: ${errorText(error)}`, failures: [] };
   }
 }

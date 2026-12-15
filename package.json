@@ -22,7 +22,7 @@
     "commands": [
       {
         "command": "kdic.createDictionaryFromFile",
-        "title": "Create Khiops Dictionary from This File",
+        "title": "Create Khiops Dictionary from Data",
         "category": "Khiops"
       }
     ],
@@ -31,6 +31,10 @@
         {
           "command": "kdic.createDictionaryFromFile",
           "when": "!explorerResourceIsFolder && !listMultiSelection && resourceScheme == file && !(resourceExtname =~ /\\.kdic$/i)"
+        },
+        {
+          "command": "kdic.createDictionaryFromFile",
+          "when": "!explorerResourceIsFolder && listMultiSelection && resourceScheme == file && !(resourceExtname =~ /\\.kdic$/i)"
         }
       ],
       "editor/title/context": [

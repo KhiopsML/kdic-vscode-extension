@@ -6,7 +6,7 @@ Let users create a Khiops dictionary (`.kdic`) from a data file selected in the 
 ## Requirements
 
 ### Requirement: Dictionary creation entry points
-The extension SHALL offer the command "Create Khiops Dictionary from This File" in the Explorer file context menu, the editor tab context menu and the Command Palette. It SHALL accept one local file other than a `.kdic` file.
+The extension SHALL offer the command "Create Khiops Dictionary from Data" in the Explorer file context menu, the editor tab context menu and the Command Palette. It SHALL accept one local file other than a `.kdic` file.
 
 #### Scenario: Data file selected
 - **WHEN** the user right-clicks one local file such as `Adult.txt` in the Explorer

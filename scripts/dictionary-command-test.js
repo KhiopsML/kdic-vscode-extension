@@ -36,6 +36,9 @@ async function main() {
   let selectedFile;
   let header;
   let headerChoices;
+  let fieldSeparator = '';
+  let fieldSeparatorChoices;
+  const separatorValidationMessages = [];
   let confirmation;
   let binaryPath = binary;
   let mode = 'success';
@@ -70,6 +73,20 @@ async function main() {
         const choice = headerChoices === undefined ? header : headerChoices.shift();
         if (headerChoices?.length === 0) { headerChoices = undefined; }
         return choice === undefined ? undefined : choices.find(item => item.headerLineUsed === choice);
+      },
+      showInputBox: async options => {
+        let value = fieldSeparatorChoices === undefined ? fieldSeparator : fieldSeparatorChoices.shift();
+        while (value !== undefined) {
+          const validation = await options.validateInput(value);
+          if (!validation) {
+            if (fieldSeparatorChoices?.length === 0) { fieldSeparatorChoices = undefined; }
+            return value;
+          }
+          separatorValidationMessages.push(validation);
+          value = fieldSeparatorChoices?.shift();
+        }
+        if (fieldSeparatorChoices?.length === 0) { fieldSeparatorChoices = undefined; }
+        return undefined;
       },
       showWarningMessage: async () => { confirmationCalls++; return confirmation; },
       showErrorMessage: async message => { errors.push(message); return undefined; },
@@ -137,6 +154,7 @@ else fs.writeFileSync(target, '#Khiops 11.0.3-a.0\\n// ' + path.basename(source)
     assert.strictEqual(shown.fsPath, path.join(root, 'one.kdic'));
     assert.match(scenario(), /HeaderLineUsed true/);
     assert.match(scenario(), /DatabaseName .*one\.txt/);
+    assert.ok(!scenario().includes('FieldSeparator'));
     assert.strictEqual(versionChecks, 1);
 
     header = false;
@@ -152,7 +170,7 @@ else fs.writeFileSync(target, '#Khiops 11.0.3-a.0\\n// ' + path.basename(source)
     await run();
     assert.match(scenario(), /DatabaseName .*one\.txt/);
     let runs = count();
-    const checks = versionChecks;
+    let checks = versionChecks;
     selectedFile = undefined;
     await run();
     assert.strictEqual(count(), runs);
@@ -166,6 +184,26 @@ else fs.writeFileSync(target, '#Khiops 11.0.3-a.0\\n// ' + path.basename(source)
     confirmation = undefined;
     await run();
     assert.strictEqual(count(), runs);
+
+    confirmation = 'Replace';
+    fieldSeparatorChoices = ['||', 'S'];
+    const beforeCustomSeparator = count();
+    await run(uri(one));
+    assert.strictEqual(count(), beforeCustomSeparator + 1);
+    assert.match(scenario(), /FieldSeparator S/);
+    assert.ok(separatorValidationMessages.some(message => message.includes('one character')));
+
+    fieldSeparatorChoices = [' '];
+    await run(uri(one));
+    assert.match(scenario(), /FieldSeparator S/);
+
+    fieldSeparatorChoices = [undefined];
+    runs = count();
+    const confirmationsBeforeSeparatorCancel = confirmationCalls;
+    await run(uri(one));
+    assert.strictEqual(count(), runs);
+    assert.strictEqual(confirmationCalls, confirmationsBeforeSeparatorCancel);
+    checks = versionChecks;
 
     await run({ scheme: 'untitled', fsPath: one });
     await run(uri(path.join(root, 'existing.kdic')));
@@ -192,6 +230,7 @@ else fs.writeFileSync(target, '#Khiops 11.0.3-a.0\\n// ' + path.basename(source)
     mode = 'success';
     confirmation = 'Replace';
     headerChoices = [true, false];
+    fieldSeparatorChoices = ['|', ';'];
     runs = count();
     const checksBeforeBatch = versionChecks;
     await run(uri(one), [uri(one), uri(multiSource)]);
@@ -201,8 +240,10 @@ else fs.writeFileSync(target, '#Khiops 11.0.3-a.0\\n// ' + path.basename(source)
     const batchScenarios = scenarios().slice(-2);
     assert.match(batchScenarios[0], /DatabaseName .*one\.txt/);
     assert.match(batchScenarios[0], /HeaderLineUsed true/);
+    assert.ok(batchScenarios[0].includes('FieldSeparator |'));
     assert.match(batchScenarios[1], /DatabaseName .*part\.csv/);
     assert.match(batchScenarios[1], /HeaderLineUsed false/);
+    assert.ok(batchScenarios[1].includes('FieldSeparator ;'));
     assert.deepStrictEqual(progressMessages.slice(-2), [
       'Creating dictionary from one.txt', 'Creating dictionary from part.csv',
     ]);
@@ -213,6 +254,7 @@ else fs.writeFileSync(target, '#Khiops 11.0.3-a.0\\n// ' + path.basename(source)
 
     process.env.KDIC_COMMAND_FAILURES = JSON.stringify([multiSource]);
     headerChoices = [true, false];
+    fieldSeparatorChoices = ['|', ';'];
     runs = count();
     const errorCount = errors.length;
     const confirmationsBeforePartial = confirmationCalls;
@@ -229,6 +271,7 @@ else fs.writeFileSync(target, '#Khiops 11.0.3-a.0\\n// ' + path.basename(source)
 
     process.env.KDIC_COMMAND_FAILURES = JSON.stringify([one, multiSource]);
     headerChoices = [true, false];
+    fieldSeparatorChoices = ['|', ';'];
     runs = count();
     const previousCombined = fs.readFileSync(path.join(root, 'dictionary.kdic'), 'utf8');
     const previouslyShown = shown.fsPath;
@@ -253,6 +296,16 @@ else fs.writeFileSync(target, '#Khiops 11.0.3-a.0\\n// ' + path.basename(source)
     assert.strictEqual(count(), runs);
     assert.strictEqual(confirmationCalls, confirmationsBeforeCancel);
     assert.strictEqual(versionChecks, checksBeforeCancel);
+
+    headerChoices = [true, false];
+    fieldSeparatorChoices = ['|', undefined];
+    runs = count();
+    const batchConfirmationsBeforeSeparatorCancel = confirmationCalls;
+    const batchChecksBeforeSeparatorCancel = versionChecks;
+    await run(uri(one), [uri(one), uri(multiSource)]);
+    assert.strictEqual(count(), runs);
+    assert.strictEqual(confirmationCalls, batchConfirmationsBeforeSeparatorCancel);
+    assert.strictEqual(versionChecks, batchChecksBeforeSeparatorCancel);
 
     headerChoices = undefined;
     runs = count();

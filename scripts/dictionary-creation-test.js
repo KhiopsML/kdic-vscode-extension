@@ -5,7 +5,9 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { buildCreationScenario, createDictionary, createDictionaries, dictionaryPathFor } = require('../out/dictionary-builder');
+const {
+  buildCreationScenario, createDictionary, createDictionaries, dictionaryPathFor, fieldSeparatorProblem,
+} = require('../out/dictionary-builder');
 
 for (const [source, expected] of [
   ['Adult.txt', 'Adult.kdic'],
@@ -16,12 +18,30 @@ for (const [source, expected] of [
 }
 
 for (const header of [true, false]) {
-  const scenario = buildCreationScenario('/data with spaces/my data.txt', '/tmp with spaces/result.kdic', header);
+  const scenario = buildCreationScenario(
+    '/data with spaces/my data.txt', '/tmp with spaces/result.kdic', { headerLineUsed: header, fieldSeparator: '' },
+  );
   const lines = scenario.split('\n');
   assert.ok(lines.includes('SourceDataTable.DatabaseSpec.Data.DatabaseName /data with spaces/my data.txt'));
   assert.ok(lines.includes('ClassFileName /tmp with spaces/result.kdic'));
   assert.ok(lines.indexOf(`SourceDataTable.DatabaseSpec.Data.HeaderLineUsed ${header}`) < lines.indexOf('BuildClassDef'));
   assert.ok(lines.includes(`SourceDataTable.DatabaseSpec.Data.HeaderLineUsed ${header}`));
+  assert.ok(!lines.some(line => line.startsWith('SourceDataTable.DatabaseSpec.Data.FieldSeparator ')));
+}
+
+for (const [fieldSeparator, scenarioValue] of [['S', 'S'], [' ', 'S'], [';', ';'], [',', ','], ['|', '|']]) {
+  const scenario = buildCreationScenario('/source.txt', '/result.kdic', { headerLineUsed: true, fieldSeparator });
+  const lines = scenario.split('\n');
+  const setting = `SourceDataTable.DatabaseSpec.Data.FieldSeparator ${scenarioValue}`;
+  assert.ok(lines.includes(setting));
+  assert.ok(lines.indexOf(setting) < lines.indexOf('BuildClassDef'));
+}
+
+for (const separator of ['', 'S', ' ', ';', ',', '|']) {
+  assert.strictEqual(fieldSeparatorProblem(separator), undefined);
+}
+for (const separator of ['ab', '\n', '\r']) {
+  assert.ok(fieldSeparatorProblem(separator));
 }
 
 async function testCreation() {
@@ -46,8 +66,10 @@ const fs = require('fs');
 const path = require('path');
 const scenario = fs.readFileSync(process.argv[4], 'utf8');
 const source = scenario.split('\\n').find(line => line.startsWith('SourceDataTable.DatabaseSpec.Data.DatabaseName ')).slice('SourceDataTable.DatabaseSpec.Data.DatabaseName '.length);
+const separatorPrefix = 'SourceDataTable.DatabaseSpec.Data.FieldSeparator ';
+const fieldSeparator = scenario.split('\\n').find(line => line.startsWith(separatorPrefix))?.slice(separatorPrefix.length) || '';
 const failures = JSON.parse(process.env.KDIC_TEST_FAILURES || '[]');
-fs.appendFileSync(${JSON.stringify(marker)}, JSON.stringify({ source }) + '\\n');
+fs.appendFileSync(${JSON.stringify(marker)}, JSON.stringify({ source, fieldSeparator }) + '\\n');
 const target = scenario.split('\\n').find(line => line.startsWith('ClassFileName ')).slice('ClassFileName '.length);
 const mode = process.env.KDIC_TEST_MODE;
 if (mode !== 'missing') fs.writeFileSync(target, '#Khiops 11.0.3-a.0\\nDictionary Mock { Categorical value; }; // ' + path.basename(source) + '\\n');
@@ -56,7 +78,9 @@ if (mode === 'error1' || mode === 'exit1') process.exitCode = 1;
 `, { mode: 0o755 });
   process.env.TMPDIR = tmp;
 
-  const run = (src = source, dest = destination) => createDictionary(binary, src, dest, true, () => {});
+  const run = (src = source, dest = destination, fieldSeparator = '') => createDictionary({
+    binary, source: src, destination: dest, headerLineUsed: true, fieldSeparator, trace: () => {},
+  });
   const assertClean = () => {
     assert.deepStrictEqual(fs.readdirSync(tmp), []);
     assert.ok(!fs.readdirSync(root).some(name => name.startsWith('.kdic-create-')));
@@ -89,19 +113,29 @@ if (mode === 'error1' || mode === 'exit1') process.exitCode = 1;
       assertClean();
     }
 
+    const beforeInvalidSeparator = fs.readFileSync(marker, 'utf8');
+    const invalidSeparator = await run(source, destination, '||');
+    assert.strictEqual(invalidSeparator.ok, false);
+    assert.match(invalidSeparator.reason, /one character/);
+    assert.strictEqual(fs.readFileSync(marker, 'utf8'), beforeInvalidSeparator);
+    assertClean();
+
     const sources = [
-      { source, headerLineUsed: true },
-      { source: secondSource, headerLineUsed: false },
-      { source: thirdSource, headerLineUsed: true },
+      { source, headerLineUsed: true, fieldSeparator: '|' },
+      { source: secondSource, headerLineUsed: false, fieldSeparator: 'S' },
+      { source: thirdSource, headerLineUsed: true, fieldSeparator: ';' },
     ];
     const combinedDestination = path.join(root, 'dictionary.kdic');
     process.env.KDIC_TEST_MODE = 'success';
     process.env.KDIC_TEST_FAILURES = JSON.stringify([secondSource]);
+    const beforeBatch = fs.readFileSync(marker, 'utf8').trim().split('\n').length;
     const partial = await createDictionaries({ binary, sources, destination: combinedDestination, trace: () => {} });
     assert.strictEqual(partial.ok, true);
     if (partial.ok) {
       assert.deepStrictEqual(partial.failures.map(item => item.source), [secondSource]);
     }
+    const batchRuns = fs.readFileSync(marker, 'utf8').trim().split('\n').slice(beforeBatch).map(JSON.parse);
+    assert.deepStrictEqual(batchRuns.map(item => item.fieldSeparator), ['|', 'S', ';']);
     const combined = fs.readFileSync(combinedDestination, 'utf8');
     assert.match(combined, /^#Khiops 11\.0\.3-a\.0\n/);
     assert.strictEqual((combined.match(/^#Khiops .+$/gm) ?? []).length, 1);

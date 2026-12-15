@@ -17,10 +17,23 @@ export type DictionaryCreationResult =
   | { ok: true }
   | { ok: false; reason: string; output: string; errors: string[] };
 
-/** A source file and the header choice to use for its dictionary. */
-export interface DictionaryBatchSource {
-  source: string;
+/** Header and field-separator choices for one data source; an empty separator leaves tabulation as Khiops's default. */
+export interface DictionarySourceOptions {
   headerLineUsed: boolean;
+  fieldSeparator: string;
+}
+
+/** A source file and the choices to use for its dictionary. */
+export interface DictionaryBatchSource extends DictionarySourceOptions {
+  source: string;
+}
+
+/** Inputs for building one dictionary. */
+export interface DictionaryCreationOptions extends DictionarySourceOptions {
+  binary: string;
+  source: string;
+  destination: string;
+  trace: Trace;
 }
 
 /** Options for a batch run, including a callback when each source starts. */
@@ -30,6 +43,13 @@ export interface DictionaryBatchOptions {
   destination: string;
   trace: Trace;
   onSourceStarted?: (source: string) => void;
+}
+
+/** Returns a validation message for an invalid separator, or undefined when it can be used. */
+export function fieldSeparatorProblem(separator: string): string | undefined {
+  if (/[\r\n]/.test(separator)) { return 'A field separator cannot contain a carriage return or line feed.'; }
+  if (Array.from(separator).length > 1) { return 'Enter one character for the field separator.'; }
+  return undefined;
 }
 
 type DictionarySourceFailure = {
@@ -67,12 +87,16 @@ export function dictionaryPathFor(source: string): string {
 }
 
 /** Builds the Khiops scenario that creates a dictionary from a data table. */
-export function buildCreationScenario(source: string, destination: string, headerLineUsed: boolean): string {
+export function buildCreationScenario(
+  source: string, destination: string, { headerLineUsed, fieldSeparator }: DictionarySourceOptions,
+): string {
+  const scenarioSeparator = fieldSeparator === ' ' ? 'S' : fieldSeparator;
   return [
     'ClassManagement.ManageClasses',
     'BuildClassDefButton',
     `SourceDataTable.DatabaseSpec.Data.DatabaseName ${source}`,
     `SourceDataTable.DatabaseSpec.Data.HeaderLineUsed ${headerLineUsed}`,
+    ...(scenarioSeparator ? [`SourceDataTable.DatabaseSpec.Data.FieldSeparator ${scenarioSeparator}`] : []),
     'BuildClassDef',
     'OK',
     'Exit',
@@ -125,9 +149,12 @@ function splitKhiopsVersionLine(dictionary: Buffer): { versionLine: Buffer | und
 }
 
 /** Builds in a temporary directory, then replaces the destination only on success. */
-export async function createDictionary(
-  binary: string, source: string, destination: string, headerLineUsed: boolean, trace: Trace,
-): Promise<DictionaryCreationResult> {
+export async function createDictionary({
+  binary, source, destination, headerLineUsed, fieldSeparator, trace,
+}: DictionaryCreationOptions): Promise<DictionaryCreationResult> {
+  const separatorProblem = fieldSeparatorProblem(fieldSeparator);
+  if (separatorProblem) { return failure(separatorProblem); }
+
   const problem = scenarioPathProblem(source, destination, os.tmpdir());
   if (problem) { return failure(problem); }
 
@@ -136,7 +163,7 @@ export async function createDictionary(
       const dictionary = path.join(directory, 'dictionary.kdic');
       trace(`[Khiops] Source: ${source}`);
       trace(`[Khiops] Destination: ${destination}`);
-      const scenario = buildCreationScenario(source, dictionary, headerLineUsed);
+      const scenario = buildCreationScenario(source, dictionary, { headerLineUsed, fieldSeparator });
       const run = await execKhiops(binary, directory, scenario, CREATION_TIMEOUT_MS, trace);
 
       const failed = runFailure(run, dictionary);
@@ -163,6 +190,10 @@ export async function createDictionaries({
   if (!sources.length) {
     return { ok: false, reason: 'No data files were selected.', failures: [] };
   }
+  for (const source of sources) {
+    const problem = fieldSeparatorProblem(source.fieldSeparator);
+    if (problem) { return { ok: false, reason: `Invalid field separator for ${source.source}: ${problem}`, failures: [] }; }
+  }
   const problem = scenarioPathProblem(...sources.map(({ source }) => source), destination, os.tmpdir());
   if (problem) { return { ok: false, reason: problem, failures: [] }; }
 
@@ -175,7 +206,7 @@ export async function createDictionaries({
         let result: DictionaryCreationResult;
         onSourceStarted?.(item.source);
         try {
-          result = await createDictionary(binary, item.source, dictionary, item.headerLineUsed, trace);
+          result = await createDictionary({ ...item, binary, destination: dictionary, trace });
         } catch (error) {
           result = failure(`Unable to create dictionary from ${item.source}: ${errorText(error)}`);
         }

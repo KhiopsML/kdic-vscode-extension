@@ -6,7 +6,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import {
-  createDictionary, createDictionaries, dictionaryPathFor, scenarioPathProblem,
+  createDictionary, createDictionaries, dictionaryPathFor, fieldSeparatorProblem, scenarioPathProblem,
   type DictionaryBatchCreationResult, type DictionaryBatchOptions, type DictionaryCreationResult,
 } from './dictionary-builder';
 import { findKhiopsBinary } from './khiops-runner';
@@ -92,6 +92,15 @@ async function confirmDestination(destination: string): Promise<boolean> {
   return choice === 'Replace';
 }
 
+/** Asks for one source's field separator; an empty submitted value means Khiops's tab default. */
+async function fieldSeparatorFor(sourceName: string): Promise<string | undefined> {
+  return vscode.window.showInputBox({
+    title: `Field separator for ${sourceName}`,
+    prompt: 'Press Return for tabulation, enter S or a space for a space separator, or enter one character.',
+    validateInput: fieldSeparatorProblem,
+  });
+}
+
 /** Tells the user why the creation failed, with the first Khiops error, and logs the whole Khiops output. */
 async function reportFailure(
   source: string, failure: Extract<DictionaryCreationResult, { ok: false }>, services: KhiopsServices,
@@ -144,7 +153,10 @@ async function createFromFile(uri: vscode.Uri | undefined, services: KhiopsServi
     title: 'Does the data file have a header?',
     placeHolder: 'Choose how Khiops should interpret the first line',
   });
-  if (!header || !await confirmDestination(destination)) { return; }
+  if (!header) { return; }
+
+  const fieldSeparator = await fieldSeparatorFor(path.basename(source.fsPath));
+  if (fieldSeparator === undefined || !await confirmDestination(destination)) { return; }
 
   const result = await vscode.window.withProgress({
     location: vscode.ProgressLocation.Notification,
@@ -152,7 +164,14 @@ async function createFromFile(uri: vscode.Uri | undefined, services: KhiopsServi
     cancellable: false,
   }, async () => {
     await services.checkVersion(binary);
-    return createDictionary(binary, source.fsPath, destination, header.headerLineUsed, services.trace);
+    return createDictionary({
+      binary,
+      source: source.fsPath,
+      destination,
+      headerLineUsed: header.headerLineUsed,
+      fieldSeparator,
+      trace: services.trace,
+    });
   });
   if (!result.ok) {
     await reportFailure(source.fsPath, result, services);
@@ -187,7 +206,9 @@ async function createFromMultipleFiles(sources: vscode.Uri[], services: KhiopsSe
       placeHolder: 'Choose how Khiops should interpret the first line',
     });
     if (!header) { return; }
-    batchSources.push({ source: source.fsPath, headerLineUsed: header.headerLineUsed });
+    const fieldSeparator = await fieldSeparatorFor(path.basename(source.fsPath));
+    if (fieldSeparator === undefined) { return; }
+    batchSources.push({ source: source.fsPath, headerLineUsed: header.headerLineUsed, fieldSeparator });
   }
   if (!await confirmDestination(destination)) { return; }
 

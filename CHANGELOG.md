@@ -9,6 +9,7 @@ Notable changes to the Khiops Dictionary extension are documented here.
 - Capture Khiops logs through standard output on Windows.
 - Find the new macOS `MODL_openmpi` executable and disable MPI initialization for all Khiops runs, preventing macOS crashes and improving performance on Windows and Linux.
 - Create one combined dictionary from multiple Explorer-selected data files, with a header choice per source and continued processing after individual failures. Do not write or replace the destination if every source fails.
+- Choose a field separator for each source when creating a dictionary; press Return to keep Khiops's default tabulation.
 
 ## 0.3.0 - 2026-11-26
 

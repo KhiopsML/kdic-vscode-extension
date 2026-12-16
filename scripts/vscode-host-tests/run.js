@@ -234,19 +234,16 @@ printf '%s' ${quote(dictionary)} > "$target"
   // Each extension receives its own API object; mock only this extension's prompts.
   const api = require('module').createRequire(path.join(extension.extensionPath, 'out', 'extension.js'))('vscode');
   const original = {
-    showQuickPick: api.window.showQuickPick,
     showOpenDialog: api.window.showOpenDialog,
     showWarningMessage: api.window.showWarningMessage,
     showErrorMessage: api.window.showErrorMessage,
   };
-  let header = true;
   let selectedFile;
   let confirmations = 0;
   const errors = [];
   const command = (...args) => vscode.commands.executeCommand('kdic.createDictionaryFromFile', ...args);
   const scenario = () => fs.readFileSync(scenarioFile, 'utf8');
   try {
-    api.window.showQuickPick = async choices => choices.find(choice => choice.headerLineUsed === header);
     api.window.showOpenDialog = async () => selectedFile ? [vscode.Uri.file(selectedFile)] : undefined;
     api.window.showWarningMessage = async () => { confirmations++; return undefined; };
     api.window.showErrorMessage = async message => { errors.push(message); return undefined; };
@@ -259,30 +256,28 @@ printf '%s' ${quote(dictionary)} > "$target"
     assert.strictEqual(fs.readFileSync(destination(one), 'utf8'), dictionary);
     assert.strictEqual(vscode.window.activeTextEditor.document.uri.fsPath, destination(one));
     assert.ok(scenario().includes(`DatabaseName ${one}\n`));
-    assert.match(scenario(), /HeaderLineUsed true\n/);
+    assert.ok(scenario().includes('SourceDataTable.DatabaseSpec.Data.DatabaseFormatDetector.DetectFileFormat'));
     await pause(500);
     assert.deepStrictEqual(diagnostics(vscode.Uri.file(destination(one))), []);
 
     await open(two);
-    header = false;
     await command();
     assert.strictEqual(fs.readFileSync(destination(two), 'utf8'), dictionary);
     assert.strictEqual(vscode.window.activeTextEditor.document.uri.fsPath, destination(two));
     assert.ok(scenario().includes(`DatabaseName ${two}\n`));
-    assert.match(scenario(), /HeaderLineUsed false\n/);
+    assert.ok(scenario().includes('SourceDataTable.DatabaseSpec.Data.DatabaseFormatDetector.DetectFileFormat'));
 
     fs.unlinkSync(scenarioFile);
-    header = undefined;
+    const confirmationsBeforeDecline = confirmations;
     await command(vscode.Uri.file(one));
-    assert.strictEqual(confirmations, 0, 'Cancelling the header choice prompted for overwrite');
+    assert.strictEqual(confirmations, confirmationsBeforeDecline + 1, 'Existing destination was not confirmed');
     assert.strictEqual(fs.readFileSync(destination(one), 'utf8'), dictionary);
-    assert.ok(!fs.existsSync(scenarioFile), 'Cancelling the header choice ran Khiops');
+    assert.ok(!fs.existsSync(scenarioFile), 'Declining overwrite ran Khiops');
 
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
     assert.strictEqual(vscode.window.activeTextEditor, undefined);
     await command();
     assert.ok(!fs.existsSync(scenarioFile), 'Cancelling the file picker ran Khiops');
-    header = true;
     await command(vscode.Uri.parse('untitled:ineligible'));
     await command(vscode.Uri.file(destination(one)));
     assert.strictEqual(errors.length, 2);
@@ -301,7 +296,7 @@ printf '%s' ${quote(dictionary)} > "$target"
     assert.strictEqual(fs.readFileSync(destination(rejected), 'utf8'), dictionary);
     assert.strictEqual(vscode.window.activeTextEditor.document.uri.fsPath, destination(rejected));
     assert.strictEqual(errors.length, 3, 'Successful creation reported an error');
-    console.log('PASS dictionary creation: context URI, active file, picker, headers, cancellation and errors');
+    console.log('PASS dictionary creation: context URI, active file, picker, automatic format detection and errors');
   } finally {
     Object.assign(api.window, original);
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');

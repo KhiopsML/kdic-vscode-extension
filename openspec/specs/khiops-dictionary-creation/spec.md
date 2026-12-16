@@ -49,43 +49,22 @@ The extension SHALL write the dictionary in the folder of the source file, under
 - **WHEN** the user creates a dictionary from `/data/my.data.csv` or from `/data/census`
 - **THEN** the dictionaries are `/data/my.data.kdic` and `/data/census.kdic`
 
-### Requirement: Source header choice
-For each creation, the extension SHALL ask whether the source has a header, explaining that a header supplies column names and that without one the first line is data. It SHALL pass the selected option to Khiops before building the dictionary.
+### Requirement: Automatic source format detection
+The extension SHALL use Khiops's Detect File Format action for every source before building its dictionary. It SHALL use the detected header presence and field separator without prompting for either choice.
 
-#### Scenario: Source has a header
-- **WHEN** the user selects the header option
-- **THEN** Khiops is instructed to use the first line as column names
+#### Scenario: Detecting one source
+- **WHEN** the user creates a dictionary from one source file
+- **THEN** the extension detects its format before building the dictionary and uses the detected header and separator without asking the user to choose them
 
-#### Scenario: Source has no header
-- **WHEN** the user selects the no-header option
-- **THEN** Khiops is instructed to treat the first line as data
+#### Scenario: Detecting multiple sources
+- **WHEN** the user creates a dictionary from multiple source files
+- **THEN** the extension detects each source's format separately and uses that source's detected header and separator for its dictionary
 
-#### Scenario: Header choice cancelled
-- **WHEN** the user dismisses the header choice
-- **THEN** Khiops is not run, no destination is created and any existing destination remains unchanged
-
-### Requirement: Source field-separator choice
-For each source, the extension SHALL ask for a field separator before running Khiops. An empty answer SHALL select the default tabulation; `S` or a space SHALL select a space, and any other single character SHALL select that separator. The extension SHALL apply the choice to the corresponding source.
-
-#### Scenario: Default tabulation
-- **WHEN** the user presses Return without entering a separator
-- **THEN** Khiops uses tabulation for that source
-
-#### Scenario: Space or custom separator
-- **WHEN** the user enters `S`, a space, `;`, `,` or another single character
-- **THEN** Khiops uses respectively a space, semicolon, comma or that character as the source's field separator
-
-#### Scenario: Separator choices for multiple sources
-- **WHEN** the user chooses different separators for sources in a multi-file creation
-- **THEN** each source is built using its own selected separator
-
-#### Scenario: Separator choice cancelled
-- **WHEN** the user dismisses a separator prompt for any source
-- **THEN** no source run starts, no destination is created, and any existing destination remains unchanged
-
-#### Scenario: Invalid separator length
-- **WHEN** the user enters more than one character as a separator
-- **THEN** the extension explains that one character is required and does not start Khiops until the value is corrected
+#### Scenario: Detection fails for one source
+- **WHEN** Khiops cannot detect a source's format
+- **THEN** the extension reports the failure and the full Khiops output, does not ask for manual settings, and does not publish a dictionary for that source
+- **AND** for a multi-file creation, the extension continues with the remaining sources and includes only successful results
+- **AND** for a single-file creation, the destination is not created or replaced
 
 ### Requirement: Dictionary built by Khiops
 The extension SHALL have Khiops build the dictionary from the source file with its "Build dictionary from data table" action, run in batch mode, and SHALL use the dictionary Khiops saves as is. The dictionary is built from that file alone: no other file is read or written by the extension besides its temporary files.

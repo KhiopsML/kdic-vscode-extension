@@ -1,25 +1,16 @@
 /**
- * The command "Create Khiops Dictionary from Data": source selection, header choices, destination
- * confirmation, progress and errors. `dictionary-builder.ts` builds the dictionaries.
+ * The command "Create Khiops Dictionary from Data": source selection, destination confirmation,
+ * progress and errors. `dictionary-builder.ts` builds the dictionaries.
  */
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import {
-  createDictionary, createDictionaries, dictionaryPathFor, fieldSeparatorProblem, scenarioPathProblem,
+  createDictionary, createDictionaries, dictionaryPathFor, scenarioPathProblem,
   type DictionaryBatchCreationResult, type DictionaryBatchOptions, type DictionaryCreationResult,
 } from './dictionary-builder';
 import { findKhiopsBinary } from './khiops-runner';
 import { showErrorWithOutput, type KhiopsServices } from './khiops-services';
-
-interface HeaderChoice extends vscode.QuickPickItem {
-  headerLineUsed: boolean;
-}
-
-const HEADER_CHOICES: HeaderChoice[] = [
-  { label: 'With header', description: 'The first line contains column names.', headerLineUsed: true },
-  { label: 'Without header', description: 'The first line contains data.', headerLineUsed: false },
-];
 
 function isMissing(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT';
@@ -92,15 +83,6 @@ async function confirmDestination(destination: string): Promise<boolean> {
   return choice === 'Replace';
 }
 
-/** Asks for one source's field separator; an empty submitted value means Khiops's tab default. */
-async function fieldSeparatorFor(sourceName: string): Promise<string | undefined> {
-  return vscode.window.showInputBox({
-    title: `Field separator for ${sourceName}`,
-    prompt: 'Press Return for tabulation, enter S or a space for a space separator, or enter one character.',
-    validateInput: fieldSeparatorProblem,
-  });
-}
-
 /** Tells the user why the creation failed, with the first Khiops error, and logs the whole Khiops output. */
 async function reportFailure(
   source: string, failure: Extract<DictionaryCreationResult, { ok: false }>, services: KhiopsServices,
@@ -149,14 +131,7 @@ async function createFromFile(uri: vscode.Uri | undefined, services: KhiopsServi
   const binary = await findBinary(source, services);
   if (!binary) { return; }
 
-  const header = await vscode.window.showQuickPick(HEADER_CHOICES, {
-    title: 'Does the data file have a header?',
-    placeHolder: 'Choose how Khiops should interpret the first line',
-  });
-  if (!header) { return; }
-
-  const fieldSeparator = await fieldSeparatorFor(path.basename(source.fsPath));
-  if (fieldSeparator === undefined || !await confirmDestination(destination)) { return; }
+  if (!await confirmDestination(destination)) { return; }
 
   const result = await vscode.window.withProgress({
     location: vscode.ProgressLocation.Notification,
@@ -168,8 +143,6 @@ async function createFromFile(uri: vscode.Uri | undefined, services: KhiopsServi
       binary,
       source: source.fsPath,
       destination,
-      headerLineUsed: header.headerLineUsed,
-      fieldSeparator,
       trace: services.trace,
     });
   });
@@ -199,17 +172,7 @@ async function createFromMultipleFiles(sources: vscode.Uri[], services: KhiopsSe
   const binary = await findBinary(sources[0], services);
   if (!binary) { return; }
 
-  const batchSources: DictionaryBatchOptions['sources'] = [];
-  for (const source of sources) {
-    const header = await vscode.window.showQuickPick(HEADER_CHOICES, {
-      title: `Does ${path.basename(source.fsPath)} have a header?`,
-      placeHolder: 'Choose how Khiops should interpret the first line',
-    });
-    if (!header) { return; }
-    const fieldSeparator = await fieldSeparatorFor(path.basename(source.fsPath));
-    if (fieldSeparator === undefined) { return; }
-    batchSources.push({ source: source.fsPath, headerLineUsed: header.headerLineUsed, fieldSeparator });
-  }
+  const batchSources: DictionaryBatchOptions['sources'] = sources.map(source => ({ source: source.fsPath }));
   if (!await confirmDestination(destination)) { return; }
 
   const result = await vscode.window.withProgress({

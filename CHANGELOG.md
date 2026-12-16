@@ -8,8 +8,7 @@ Notable changes to the Khiops Dictionary extension are documented here.
 - Complete dictionary-key operands with categorical variables, filter derivation operand suggestions by expected type, and stop suggesting operands once a fixed-arity rule is complete.
 - Capture Khiops logs through standard output on Windows.
 - Find the new macOS `MODL_openmpi` executable and disable MPI initialization for all Khiops runs, preventing macOS crashes and improving performance on Windows and Linux.
-- Create one combined dictionary from multiple Explorer-selected data files, with automatic header and separator detection per source and continued processing after individual failures. Do not write or replace the destination if every source fails.
-- Automatically detect headers and field separators during single-file dictionary creation instead of prompting for either setting.
+- Automatically detect headers and field separators per source when creating dictionaries from one or multiple files, without manual format prompts. Multi-file creation continues after individual failures and leaves the destination unchanged if all sources fail.
 
 ## 0.3.0 - 2026-11-26
 

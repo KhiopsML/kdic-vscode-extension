@@ -97,9 +97,10 @@ the operand at an offset, used by `operand-completion.ts`).
   no *error* (warnings do not block). Runs are serialized; the result of a run on an outdated
   version is discarded.
 - If no Khiops binary is found, built-in diagnostics remain the fallback.
-- Dictionary creation is available from the Explorer, editor tab and Command Palette; it asks whether
-  the data has a header, uses `kdic.khiopsPath` independently of validation settings, and reports
-  errors in a notification, with failed run output in the shared `Khiops` output channel.
+- Dictionary creation is available from the Explorer, editor tab and Command Palette; its batch
+  scenario uses Khiops's Detect File Format action to infer each source's header and separator,
+  uses `kdic.khiopsPath` independently of validation settings, and reports errors in a notification
+  with failed run output in the shared `Khiops` output channel.
 - `khiops-services.ts` shares an in-flight version-check cache between both features, once per resolved
   executable path per activation. Before an eligible batch run, `readKhiopsVersion()` invokes `-v`
   with a five-second timeout and compares the full version with `KHIOPS_REFERENCE_VERSION`

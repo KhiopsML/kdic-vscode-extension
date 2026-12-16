@@ -12,7 +12,6 @@ exports.run = async function(directory, extension, captured, { open, edit, waitF
   }
   const api = require('module').createRequire(path.join(extension.extensionPath, 'out', 'extension.js'))('vscode');
   const original = {
-    showQuickPick: api.window.showQuickPick,
     showWarningMessage: api.window.showWarningMessage,
     showErrorMessage: api.window.showErrorMessage,
   };
@@ -23,7 +22,6 @@ exports.run = async function(directory, extension, captured, { open, edit, waitF
   const files = [];
   const quote = value => "'" + value.replace(/'/g, "'\\''") + "'";
   const dictionary = 'Dictionary VersionTest\n{\n Categorical value;\n};\n';
-  let header = true;
   let sequence = 0;
   const count = file => fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').length : 0;
   const mock = (name, version, status = 0) => {
@@ -54,9 +52,10 @@ fi
     const destination = source.replace(/\.txt$/, '.kdic');
     files.push(source, destination);
     fs.writeFileSync(source, 'value\nexample\n');
+    if (cancelled) { fs.writeFileSync(destination, 'original'); }
     await vscode.commands.executeCommand('kdic.createDictionaryFromFile', vscode.Uri.file(source));
     if (cancelled) {
-      assert.ok(!fs.existsSync(destination));
+      assert.strictEqual(fs.readFileSync(destination, 'utf8'), 'original');
     } else {
       const text = fs.readFileSync(destination, 'utf8');
       if (real) { assert.match(text, /Categorical\s+value\b/); }
@@ -99,8 +98,8 @@ fi
     assert.strictEqual(count(binary + '.probes'), 1, 'Version check was not shared or cached');
   };
   try {
-    api.window.showQuickPick = async choices => header === undefined ? undefined : choices.find(item => item.headerLineUsed === header);
     api.window.showWarningMessage = (message, ...actions) => {
+      if (actions.includes('Replace')) { return undefined; }
       assert.ok(actions.includes('Show Output'));
       warnings.push(message);
       return new Promise(resolve => dismissals.push(resolve));
@@ -149,10 +148,8 @@ fi
     await pause(400);
     assert.strictEqual(count(unused + '.probes'), 0, 'Built-in error did not prevent version probing');
     await nativeEnabled(false);
-    header = undefined;
     await create(true);
     assert.strictEqual(count(unused + '.probes'), 0, 'Cancelled creation probed the version');
-    header = true;
 
     for (const change of ['edit', 'disable', 'path']) {
       const binary = mock(`stale-${change}`, '11.0.2');

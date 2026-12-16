@@ -12,6 +12,7 @@ const explorerMenus = require('../package.json').contributes.menus['explorer/con
 const commandTitle = require('../package.json').contributes.commands
   .find(item => item.command === 'kdic.createDictionaryFromFile').title;
 assert.strictEqual(commandTitle, 'Create Khiops Dictionary from Data');
+const formatDetectionAction = 'SourceDataTable.DatabaseSpec.Data.DatabaseFormatDetector.DetectFileFormat';
 assert.strictEqual(explorerMenus.length, 2);
 assert.ok(explorerMenus.some(item => item.when.includes('!listMultiSelection')));
 assert.ok(explorerMenus.some(item => item.when.includes('listMultiSelection')));
@@ -34,11 +35,6 @@ async function main() {
   let command;
   let active;
   let selectedFile;
-  let header;
-  let headerChoices;
-  let fieldSeparator = '';
-  let fieldSeparatorChoices;
-  const separatorValidationMessages = [];
   let confirmation;
   let binaryPath = binary;
   let mode = 'success';
@@ -69,25 +65,6 @@ async function main() {
     window: {
       get activeTextEditor() { return active && { document: { uri: active } }; },
       showOpenDialog: async () => selectedFile ? [selectedFile] : undefined,
-      showQuickPick: async choices => {
-        const choice = headerChoices === undefined ? header : headerChoices.shift();
-        if (headerChoices?.length === 0) { headerChoices = undefined; }
-        return choice === undefined ? undefined : choices.find(item => item.headerLineUsed === choice);
-      },
-      showInputBox: async options => {
-        let value = fieldSeparatorChoices === undefined ? fieldSeparator : fieldSeparatorChoices.shift();
-        while (value !== undefined) {
-          const validation = await options.validateInput(value);
-          if (!validation) {
-            if (fieldSeparatorChoices?.length === 0) { fieldSeparatorChoices = undefined; }
-            return value;
-          }
-          separatorValidationMessages.push(validation);
-          value = fieldSeparatorChoices?.shift();
-        }
-        if (fieldSeparatorChoices?.length === 0) { fieldSeparatorChoices = undefined; }
-        return undefined;
-      },
       showWarningMessage: async () => { confirmationCalls++; return confirmation; },
       showErrorMessage: async message => { errors.push(message); return undefined; },
       withProgress: async (_options, run) => run({
@@ -149,19 +126,16 @@ else fs.writeFileSync(target, '#Khiops 11.0.3-a.0\\n// ' + path.basename(source)
   const previousFailures = process.env.KDIC_COMMAND_FAILURES;
   try {
     active = uri(two);
-    header = true;
     await run(uri(one));
     assert.strictEqual(shown.fsPath, path.join(root, 'one.kdic'));
-    assert.match(scenario(), /HeaderLineUsed true/);
     assert.match(scenario(), /DatabaseName .*one\.txt/);
-    assert.ok(!scenario().includes('FieldSeparator'));
+    assert.ok(scenario().includes(formatDetectionAction));
     assert.strictEqual(versionChecks, 1);
 
-    header = false;
     await run();
     assert.strictEqual(opened.fsPath, path.join(root, 'two.kdic'));
-    assert.match(scenario(), /HeaderLineUsed false/);
     assert.match(scenario(), /DatabaseName .*two\.txt/);
+    assert.ok(scenario().includes(formatDetectionAction));
     assert.strictEqual(versionChecks, 2);
 
     active = undefined;
@@ -177,32 +151,11 @@ else fs.writeFileSync(target, '#Khiops 11.0.3-a.0\\n// ' + path.basename(source)
     assert.strictEqual(versionChecks, checks);
 
     active = uri(one);
-    header = undefined;
-    await run();
-    assert.strictEqual(count(), runs);
-    header = true;
     confirmation = undefined;
+    const confirmationsBeforeDecline = confirmationCalls;
     await run();
-    assert.strictEqual(count(), runs);
-
-    confirmation = 'Replace';
-    fieldSeparatorChoices = ['||', 'S'];
-    const beforeCustomSeparator = count();
-    await run(uri(one));
-    assert.strictEqual(count(), beforeCustomSeparator + 1);
-    assert.match(scenario(), /FieldSeparator S/);
-    assert.ok(separatorValidationMessages.some(message => message.includes('one character')));
-
-    fieldSeparatorChoices = [' '];
-    await run(uri(one));
-    assert.match(scenario(), /FieldSeparator S/);
-
-    fieldSeparatorChoices = [undefined];
-    runs = count();
-    const confirmationsBeforeSeparatorCancel = confirmationCalls;
-    await run(uri(one));
-    assert.strictEqual(count(), runs);
-    assert.strictEqual(confirmationCalls, confirmationsBeforeSeparatorCancel);
+    assert.strictEqual(count(), runs, 'Declining overwrite ran Khiops');
+    assert.strictEqual(confirmationCalls, confirmationsBeforeDecline + 1);
     checks = versionChecks;
 
     await run({ scheme: 'untitled', fsPath: one });
@@ -229,8 +182,6 @@ else fs.writeFileSync(target, '#Khiops 11.0.3-a.0\\n// ' + path.basename(source)
 
     mode = 'success';
     confirmation = 'Replace';
-    headerChoices = [true, false];
-    fieldSeparatorChoices = ['|', ';'];
     runs = count();
     const checksBeforeBatch = versionChecks;
     await run(uri(one), [uri(one), uri(multiSource)]);
@@ -239,11 +190,9 @@ else fs.writeFileSync(target, '#Khiops 11.0.3-a.0\\n// ' + path.basename(source)
     assert.strictEqual(shown.fsPath, path.join(root, 'dictionary.kdic'));
     const batchScenarios = scenarios().slice(-2);
     assert.match(batchScenarios[0], /DatabaseName .*one\.txt/);
-    assert.match(batchScenarios[0], /HeaderLineUsed true/);
-    assert.ok(batchScenarios[0].includes('FieldSeparator |'));
+    assert.ok(batchScenarios[0].includes(formatDetectionAction));
     assert.match(batchScenarios[1], /DatabaseName .*part\.csv/);
-    assert.match(batchScenarios[1], /HeaderLineUsed false/);
-    assert.ok(batchScenarios[1].includes('FieldSeparator ;'));
+    assert.ok(batchScenarios[1].includes(formatDetectionAction));
     assert.deepStrictEqual(progressMessages.slice(-2), [
       'Creating dictionary from one.txt', 'Creating dictionary from part.csv',
     ]);
@@ -253,8 +202,6 @@ else fs.writeFileSync(target, '#Khiops 11.0.3-a.0\\n// ' + path.basename(source)
     assert.ok(combined.indexOf('// one.txt') < combined.indexOf('// part.csv'));
 
     process.env.KDIC_COMMAND_FAILURES = JSON.stringify([multiSource]);
-    headerChoices = [true, false];
-    fieldSeparatorChoices = ['|', ';'];
     runs = count();
     const errorCount = errors.length;
     const confirmationsBeforePartial = confirmationCalls;
@@ -270,8 +217,6 @@ else fs.writeFileSync(target, '#Khiops 11.0.3-a.0\\n// ' + path.basename(source)
     assert.ok(!combined.includes('// part.csv'));
 
     process.env.KDIC_COMMAND_FAILURES = JSON.stringify([one, multiSource]);
-    headerChoices = [true, false];
-    fieldSeparatorChoices = ['|', ';'];
     runs = count();
     const previousCombined = fs.readFileSync(path.join(root, 'dictionary.kdic'), 'utf8');
     const previouslyShown = shown.fsPath;
@@ -288,26 +233,14 @@ else fs.writeFileSync(target, '#Khiops 11.0.3-a.0\\n// ' + path.basename(source)
     assert.ok(errors.at(-1).includes('one.txt') && errors.at(-1).includes('part.csv'));
 
     process.env.KDIC_COMMAND_FAILURES = '[]';
-    headerChoices = [true, undefined];
     runs = count();
-    const confirmationsBeforeCancel = confirmationCalls;
-    const checksBeforeCancel = versionChecks;
+    const confirmationsBeforeBatch = confirmationCalls;
+    const checksBeforeFinalBatch = versionChecks;
     await run(uri(one), [uri(one), uri(multiSource)]);
-    assert.strictEqual(count(), runs);
-    assert.strictEqual(confirmationCalls, confirmationsBeforeCancel);
-    assert.strictEqual(versionChecks, checksBeforeCancel);
+    assert.strictEqual(count(), runs + 2, 'Automatic detection blocked a valid batch');
+    assert.strictEqual(confirmationCalls, confirmationsBeforeBatch + 1);
+    assert.strictEqual(versionChecks, checksBeforeFinalBatch + 1);
 
-    headerChoices = [true, false];
-    fieldSeparatorChoices = ['|', undefined];
-    runs = count();
-    const batchConfirmationsBeforeSeparatorCancel = confirmationCalls;
-    const batchChecksBeforeSeparatorCancel = versionChecks;
-    await run(uri(one), [uri(one), uri(multiSource)]);
-    assert.strictEqual(count(), runs);
-    assert.strictEqual(confirmationCalls, batchConfirmationsBeforeSeparatorCancel);
-    assert.strictEqual(versionChecks, batchChecksBeforeSeparatorCancel);
-
-    headerChoices = undefined;
     runs = count();
     await run(uri(one), [uri(one), uri(path.join(root, 'existing.kdic'))]);
     assert.strictEqual(count(), runs);

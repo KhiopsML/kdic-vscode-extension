@@ -1,12 +1,14 @@
 /**
- * VS Code language features that need no validation: completion and hover.
+ * VS Code language features that need no validation: completion, hover, and formatting.
  */
 import * as vscode from 'vscode';
+import { fileHasLoneCarriageReturn } from './carriage-returns';
 import {
   analyzeCompletionPrefix, declaredTypeOnLine, expectedOperandType, hashWordBeforeCursor, isAfterRelationalTypeParens,
   isInMetadataKey, isInsideDictionaryBlock, partialOperand,
 } from './completion-context';
 import { DERIVATION_RULES, type DerivationRule } from './derivation-rules';
+import { formatKdic } from './kdic-formatter';
 import { tokenName, tokenizeKdic } from './kdic-lexer';
 import { encodeIdentifier, extractDictionaryNames, FORMAT_METADATA_KEYS } from './kdic-syntax';
 import { keyVariablesAt, operandVariablesAt, type OperandVariables } from './operand-completion';
@@ -184,6 +186,22 @@ function provideCompletionItems(document: vscode.TextDocument, position: vscode.
   return items;
 }
 
+/** Returns the document edit for KDIC formatting, or none when the source cannot be changed safely. */
+async function provideFormattingEdits(
+  document: vscode.TextDocument, options: vscode.FormattingOptions,
+): Promise<vscode.TextEdit[]> {
+  if (await fileHasLoneCarriageReturn(document.uri)) { return []; }
+
+  const text = document.getText();
+  const maxLineLength = vscode.workspace.getConfiguration('kdic', document.uri)
+    .get<number>('formatting.maxLineLength', 120);
+  const formatted = formatKdic(text, { tabSize: options.tabSize, maxLineLength });
+  if (formatted === undefined || formatted === text) { return []; }
+
+  const range = new vscode.Range(document.positionAt(0), document.positionAt(text.length));
+  return [vscode.TextEdit.replace(range, formatted)];
+}
+
 /** Hover documentation of a keyword, type or rule, by name. Earlier entries win over later ones. */
 function buildHoverIndex(): Map<string, LanguageEntry | DerivationRule> {
   const index = new Map<string, LanguageEntry | DerivationRule>();
@@ -193,7 +211,7 @@ function buildHoverIndex(): Map<string, LanguageEntry | DerivationRule> {
   return index;
 }
 
-/** Registers the completion and hover providers for `.kdic` documents. */
+/** Registers the completion, hover, and formatting providers for `.kdic` documents. */
 export function registerLanguageFeatures(context: vscode.ExtensionContext): void {
   const hoverIndex = buildHoverIndex();
 
@@ -214,6 +232,9 @@ export function registerLanguageFeatures(context: vscode.ExtensionContext): void
         content.appendMarkdown(entry.documentation);
         return new vscode.Hover(content, range);
       },
+    }),
+    vscode.languages.registerDocumentFormattingEditProvider({ language: 'kdic' }, {
+      provideDocumentFormattingEdits: provideFormattingEdits,
     }),
   );
 }

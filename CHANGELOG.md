@@ -4,6 +4,7 @@ Notable changes to the Khiops Dictionary extension are documented here.
 
 ## Unreleased
 
+- Format `.kdic` documents in VS Code, preserving comments and derivation line breaks.
 - Clarify missing-value handling, rule results, and date/time operand constraints in completion and hover using the upcoming Khiops documentation. Some behavior may differ in installed Khiops versions.
 - Complete dictionary-key operands with categorical variables, filter derivation operand suggestions by expected type, and stop suggesting operands once a fixed-arity rule is complete.
 - Capture Khiops logs through standard output on Windows.

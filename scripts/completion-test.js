@@ -35,6 +35,7 @@ const vscode = {
       completionProvider = provider; completionTriggers = triggers; return disposable;
     },
     registerHoverProvider: (_selector, provider) => { hoverProvider = provider; return disposable; },
+    registerDocumentFormattingEditProvider: (_selector, _provider) => disposable,
   },
 };
 const originalLoad = Module._load;

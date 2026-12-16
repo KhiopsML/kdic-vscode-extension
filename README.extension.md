@@ -9,6 +9,7 @@ Edit `.kdic` files with syntax highlighting and receive diagnostics directly in 
 ## Features
 
 - Syntax highlighting for dictionary declarations, types, derivations, metadata, comments, strings, and numbers
+- Format `.kdic` documents with VS Code's **Format Document** action or on save via `editor.formatOnSave`; formatting aligns types, separates comment groups, preserves comments and existing derivation line breaks, and uses spaces for indentation even when tabs are selected. Long non-`Structure` derivations wrap at operand boundaries with aligned continuations. `kdic.formatting.maxLineLength` sets the target width (default 120 columns; long operands, comments or indentation may exceed it). Khiops is not required.
 - Completions for keywords, types, dictionary names, dictionary key fields (non-derived categorical variables), derivation rules, compatible operand variables and blocks (in the right dictionary, with `.` for the scope above), `#Missing` for numerical operands, and date and time format metadata keys
 - Hover documentation for keywords, types, and derivation rules
 - Snippets for common dictionary declarations and table relationships

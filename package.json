@@ -102,13 +102,19 @@
           "order": 4,
           "default": false,
           "description": "Enable verbose Khiops debug traces in the Khiops output channel."
+        },
+        "kdic.formatting.maxLineLength": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 120,
+          "description": "Target maximum line length when formatting derivations. Structure variables and indivisible operands may exceed it."
         }
       }
     }
   },
   "scripts": {
     "compile": "tsc -p ./",
-    "test": "npm run compile && node scripts/validator-test.js && node scripts/carriage-returns-test.js && node scripts/completion-context-test.js && node scripts/completion-test.js && node scripts/operand-completion-test.js && node scripts/khiops-validation-test.js && node scripts/khiops-runner-test.js && node scripts/khiops-version-test.js && node scripts/dictionary-creation-test.js && node scripts/dictionary-command-test.js && node scripts/corpus-expectations-test.js",
+    "test": "npm run compile && node scripts/validator-test.js && node scripts/carriage-returns-test.js && node scripts/completion-context-test.js && node scripts/completion-test.js && node scripts/kdic-formatter-test.js && node scripts/kdic-formatting-provider-test.js && node scripts/operand-completion-test.js && node scripts/khiops-validation-test.js && node scripts/khiops-runner-test.js && node scripts/khiops-version-test.js && node scripts/dictionary-creation-test.js && node scripts/dictionary-command-test.js && node scripts/corpus-expectations-test.js",
     "watch": "tsc -watch -p ./",
     "package": "vsce package --readme-path README.extension.md",
     "smoke-test": "node scripts/smoke-test.js",

@@ -25,8 +25,9 @@ previous ones. A change is not done when it works: it is done when the code is *
   Once a change works, reread the modules it touched, and the neighbours that now do something similar, as a
   whole: merge layers that became redundant, delete what no longer applies (code, comments, docs, tests of removed
   behavior). A pure simplification keeps the behavior: unit tests and corpus check pass unchanged.
-- **Keep the stack flat.** Archive an OpenSpec change (`/opsx:archive`) once it is implemented and committed, so that
-  `openspec/specs/` is the one description of the behavior and `openspec/changes/` holds only work in progress.
+- **Keep the stack flat.** After implementation and verification, archive the OpenSpec change (`/opsx:archive`)
+  before committing. Sync its delta into `openspec/specs/`, then commit the implementation, updated main spec, and
+  archived change together so the code and its specification are versioned in the same commit.
 - **Keep the docs in step.** Add, split or remove a module: update the module table here and in `README.md`.
 
 ## Architecture
@@ -37,7 +38,7 @@ the smoke-test CLI load directly from `out/`.
 | Module | Role |
 |---|---|
 | `src/extension.ts` | `activate()`: registers the language features, diagnostics controller and dictionary creation *(vscode)* |
-| `src/language-features.ts` | Completion and hover providers *(vscode)* |
+| `src/language-features.ts` | Completion, hover and document-formatting providers *(vscode)* |
 | `src/diagnostics-controller.ts` | Built-in diagnostics while editing, native Khiops diagnostics on save *(vscode)* |
 | `src/carriage-returns.ts` | Detects files holding isolated `\r`, for which built-in diagnostics are off *(imports vscode)* |
 | `src/dictionary-creation.ts` | Command UI for creating a dictionary from a data file *(vscode)* |
@@ -50,6 +51,7 @@ the smoke-test CLI load directly from `out/`.
 | `src/rule-maps.ts` | `buildRuleMaps()`, and `RULE_MAPS` of the built-in rules: parameter-type, return-type, operand-scope and output (`:` target names) maps |
 | `src/kdic-syntax.ts` | `KDIC_TYPES`, `FORMAT_METADATA_KEYS`, identifier/metadata regex sources, `stripLineComments`, `maskQuoted`, `extractDictionaryNames` |
 | `src/kdic-lexer.ts` | `tokenizeKdic()`: tokens with offsets, comments and quote state |
+| `src/kdic-formatter.ts` | `formatKdic()`: lossless KDIC whitespace formatting (no `vscode`) |
 | `src/completion-context.ts` | Cursor context for completion (comment? derivation? inside a dictionary? on a metadata key? which type does the open rule call expect? the operand being typed and its leading dots) |
 | `src/operand-completion.ts` | `operandVariablesAt()`: the variables and variable blocks an operand can name, from the text and an offset (no `vscode`). Scans the whole text, so `language-features.ts` skips it above `MAX_ANALYZED_CHARS` |
 | `src/validator.ts` | `validate(document, rules, cursorLine?)`: runs the checks listed at its top, returns `KdicDiagnostic[]` |

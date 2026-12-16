@@ -30,6 +30,10 @@ Creation uses `kdic.khiopsPath` or, when it is empty, the platform's automatic l
 - **Special constant** `#Missing`
 - **Numbers** (integer, decimal, scientific notation)
 
+### Dictionary Formatting
+
+Use VS Code's **Format Document** action to normalize indentation and spacing in `.kdic` files. Formatting aligns variable types, separates leading comment groups, and wraps long non-`Structure` derivations at operand boundaries, aligning continuations under the first operand. Set `kdic.formatting.maxLineLength` to change the target width (default 120 columns); long operands, comments or indentation can exceed it. Formatting preserves comments and existing derivation line breaks, uses spaces for indentation according to the editor's tab size even when tabs are selected, works without Khiops, and is not triggered while typing. To format on save, enable VS Code's `editor.formatOnSave` setting.
+
 ### IntelliSense Completions
 
 Context-aware completions:
@@ -236,13 +240,14 @@ To also check the extension on a directory of real dictionaries (for example the
 | ---- | ------- |
 | `src/extension.ts` | Entry point: registers language features, diagnostics and dictionary creation |
 | `src/dictionary-creation.ts`, `src/dictionary-builder.ts` | Dictionary creation command and Khiops scenario |
-| `src/language-features.ts`, `src/operand-completion.ts`, `src/language-data.ts`, `src/derivation-rules.ts` | Completion and hover, with their data (keywords, types, derivation rules) |
+| `src/language-features.ts`, `src/operand-completion.ts`, `src/language-data.ts`, `src/derivation-rules.ts` | Completion, hover, and document-formatting integration, with their data (keywords, types, derivation rules) |
 | `src/diagnostics-controller.ts` | Built-in diagnostics while editing, native Khiops diagnostics on save |
 | `src/validator.ts`, `src/validation/` | Built-in validation: one small module per kind of check |
 | `src/khiops-runner.ts`, `src/khiops-version.ts`, `src/khiops-validation.ts` | Locating and running Khiops, reading its version, and reading its output |
 | `src/khiops-services.ts` | What the features that run Khiops share: output channel, debug traces, version warning |
 | `src/carriage-returns.ts` | Detects files with isolated carriage returns, which VS Code would corrupt in the editor |
 | `src/kdic-lexer.ts`, `src/kdic-syntax.ts`, `src/kdic-text-document.ts` | Tokenizer, shared syntax helpers, plain-text document |
+| `src/kdic-formatter.ts` | VS Code-independent KDIC whitespace formatter |
 | `syntaxes/`, `snippets/`, `language-configuration.json` | Highlighting, snippets, editing configuration |
 | `scripts/` | Unit tests (`npm test`), smoke-test CLI, VS Code host tests |
 | `openspec/specs/` | Behavior specifications |

@@ -41,7 +41,7 @@ Creation uses `kdic.khiopsPath` or, when it is empty, the platform's automatic l
 
 ### Dictionary Formatting
 
-Use VS Code's **Format Document** action to normalize indentation and spacing in `.kdic` files. Formatting aligns variable types, separates leading comment groups, and wraps long non-`Structure` derivations at operand boundaries, aligning continuations under the first operand. Set `kdic.formatting.maxLineLength` to change the target width (default 120 columns); long operands, comments or indentation can exceed it. Formatting preserves comments and existing derivation line breaks, uses spaces for indentation according to the editor's tab size even when tabs are selected, works without Khiops, and is not triggered while typing. To format on save, enable VS Code's `editor.formatOnSave` setting.
+Use VS Code's **Format Document** action to normalize indentation and spacing in `.kdic` files. Variable-block braces and full-line comments align with the variable types at their nesting level. Inside a block, `Unused` starts one indentation level past the braces, and member types align whether or not the prefix is present. Formatting separates leading comment groups and wraps long non-`Structure` derivations at operand boundaries, aligning continuations under the first operand. Set `kdic.formatting.maxLineLength` to change the target width (default 120 columns); long operands, comments or indentation can exceed it. Formatting preserves comments and existing derivation line breaks, uses spaces for indentation according to the editor's tab size even when tabs are selected, works without Khiops, and is not triggered while typing. To format on save, enable VS Code's `editor.formatOnSave` setting.
 
 ### IntelliSense Completions
 

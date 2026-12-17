@@ -4,6 +4,8 @@ import { parseCall, type RuleCall } from './syntax/call-tree';
 import { scanDocument, type ScannedDocument } from './syntax/scan-document';
 import type { Derivation } from './syntax/structure';
 
+const UNUSED_WIDTH = 'Unused '.length;
+
 /** Indentation settings supplied by VS Code's formatting request. */
 export interface KdicFormattingOptions {
   tabSize: number;
@@ -15,7 +17,7 @@ interface SourceLine {
   start: number;
   end: number;
   tokens: KdicToken[];
-  depth: number;
+  typeColumn: number;
   original: number;
   columns: number;
 }
@@ -35,7 +37,7 @@ export function formatKdic(text: string, options: KdicFormattingOptions): string
   const lines = sourceLines(scan, tabSize);
   if (!lines) { return undefined; }
 
-  const spaced = indentLines(scan, lines, tabSize);
+  const spaced = indentLines(scan, lines);
   let formatted = spaced;
   if (scan.structure.dictionaries.some(dictionary => dictionary.derivations.length)) {
     const current = spaced === text ? scan : scanDocument(spaced);
@@ -65,47 +67,59 @@ function sourceLines({ text, allTokens }: ScannedDocument, tabSize: number): Sou
     const indentation = text.slice(start, tokens[0]?.start ?? end);
     const original = [...indentation].reduce((width, ch) => width + (ch === '\t' ? tabSize : 1), 0);
     const lineDepth = before - (tokens[0]?.text === '}' ? 1 : 0);
-    lines.push({ start, end, tokens, original, columns: lineDepth * tabSize, depth: lineDepth });
+    // Each nesting level reserves its own `Unused ` prefix before the type.
+    const typeColumn = lineDepth * (tabSize + UNUSED_WIDTH);
+    lines.push({ start, end, tokens, original, typeColumn, columns: lineDepth * tabSize });
     start = end + 1;
   }
   return depth === 0 ? lines : undefined;
 }
 
-/** Keep relative indentation inside statements; type padding is not part of the statement's base indent. */
-function statementIndents(scan: ScannedDocument, lines: SourceLine[], tabSize: number): void {
+/** Align variable-block braces with the types of the surrounding declarations. */
+function statementIndents(scan: ScannedDocument, lines: SourceLine[]): void {
   const { document, tokens } = scan;
   for (const dictionary of scan.structure.dictionaries) {
-    for (const statement of [...dictionary.declarations, ...dictionary.blocks]) {
-      const first = 'type' in statement ? statement.start
-        : statement.closeIndex !== undefined ? tokens[statement.closeIndex] : undefined;
-      if (!first || statement.endIndex === undefined) { continue; }
-      const end = tokens[statement.endIndex]?.text === ';' ? statement.endIndex : statement.endIndex - 1;
-      if (!tokens[end]) { continue; }
-      const startLine = document.positionAt(first.start).line;
-      const lastLine = document.positionAt(tokens[end].start).line;
-      const line = lines[startLine];
-      const padding = 'type' in statement && first === statement.type && first === line.tokens[0] ? 7 : 0;
-      const base = line.depth * tabSize;
-      const original = line.original - (line.original >= base + padding ? padding : 0);
-      if (first === line.tokens[0]) { line.columns = base + padding; }
-      for (let i = startLine + 1; i <= lastLine; i++) {
-        if (lines[i].tokens[0]?.kind !== 'comment') {
-          lines[i].columns = base + Math.max(0, lines[i].original - original);
-        }
+    for (const declaration of dictionary.declarations) {
+      indent(declaration.start, declaration.endIndex);
+    }
+    for (const block of dictionary.blocks) {
+      indent(tokens[block.openIndex]);
+      if (block.closeIndex !== undefined) { indent(tokens[block.closeIndex], block.endIndex); }
+    }
+  }
+
+  /** Reserve the `Unused ` prefix without counting it in the base indent of continuation lines. */
+  function indent(first: KdicToken, endIndex?: number): void {
+    const startLine = document.positionAt(first.start).line;
+    const line = lines[startLine];
+    const base = Math.max(0, line.typeColumn - UNUSED_WIDTH);
+    const aligned = first === line.tokens[0] && first.text !== 'Unused';
+    if (first === line.tokens[0]) { line.columns = aligned ? line.typeColumn : base; }
+    if (endIndex === undefined) { return; }
+
+    const end = tokens[endIndex]?.text === ';' ? endIndex : endIndex - 1;
+    if (!tokens[end]) { return; }
+    const lastLine = document.positionAt(tokens[end].start).line;
+    const original = aligned && line.original >= line.typeColumn ? line.original - UNUSED_WIDTH : line.original;
+    for (let i = startLine + 1; i <= lastLine; i++) {
+      if (lines[i].tokens[0]?.kind !== 'comment') {
+        lines[i].columns = base + Math.max(0, lines[i].original - original);
       }
     }
   }
 }
 
 /** Indents statements and separates full-line comment groups from the preceding declaration. */
-function indentLines(scan: ScannedDocument, lines: SourceLine[], tabSize: number): string {
+function indentLines(scan: ScannedDocument, lines: SourceLine[]): string {
   const edits: Replacement[] = [];
-  statementIndents(scan, lines, tabSize);
+  statementIndents(scan, lines);
   lines.forEach((line, i) => {
     const previous = lines[i - 1];
-    const separate = line.depth && isCommentOnly(line) && previous?.tokens.length && !isCommentOnly(previous);
+    const comment = isCommentOnly(line);
+    const separate = line.typeColumn > 0 && comment && previous?.tokens.length && !isCommentOnly(previous);
     const blank = separate ? lineEnding(scan.text, line.start - 1) : '';
-    addLineReplacements(scan.text, line, blank + ' '.repeat(line.columns), edits);
+    const columns = comment ? line.typeColumn : line.columns;
+    addLineReplacements(scan.text, line, blank + ' '.repeat(columns), edits);
   });
   return applyReplacements(scan.text, edits);
 }

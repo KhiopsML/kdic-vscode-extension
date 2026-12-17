@@ -173,8 +173,10 @@ The extension SHALL format a `.kdic` document through VS Code's Format Document 
 
 #### Scenario: Format a dictionary
 - **WHEN** the user requests Format Document for a `.kdic` file
-- **THEN** dictionary bodies are indented one editor indentation level, variable-block members one additional level, and closing braces align with their containing block
+- **THEN** dictionary bodies are indented one editor indentation level and dictionary braces remain at the outer level
 - **AND** variable types are aligned within each dictionary or variable block, whether or not a declaration has the `Unused` prefix
+- **AND** both variable-block braces align with the surrounding variable types
+- **AND** member declarations reserve space for `Unused ` one editor indentation level past the braces, even when no member uses the prefix
 - **AND** horizontal spacing is normalized around declarations, assignments, commas, and metadata without reordering declarations
 
 #### Scenario: Format an already formatted document
@@ -218,9 +220,10 @@ Formatting SHALL preserve the order and spelling of all non-whitespace KDIC toke
 - **AND** existing continuation operands align under the first operand of their call
 - **AND** formatting does not reorder or change the spelling of any derivation token
 
-#### Scenario: Separate leading comment groups
+#### Scenario: Align and separate leading comment groups
 - **WHEN** one or more consecutive `//` comment-only lines appear inside a dictionary or variable block
-- **THEN** formatting ensures one blank line before the group, without adding another if one is already present
+- **THEN** each `//` aligns with the variable types at that nesting level, not with the optional `Unused` prefix
+- **AND** formatting ensures one blank line before the group, without adding another if one is already present
 - **AND** formatting does not split the group or insert a blank line between it and the declaration or closing brace it precedes
 - **AND** trailing comments on declarations are not treated as leading comment groups
 

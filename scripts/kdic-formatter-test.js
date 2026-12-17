@@ -28,17 +28,30 @@ assertFormatted(
   'dictionary and variable-block indentation with normalized spacing',
   'Root   Dictionary  Customer (id_customer ,id_country)\n{\nCategorical  id_customer  ;\n'
   + 'Numerical total=Product (quantity,price);<Label="x">// total\n{\n'
-  + 'Numerical item_count;<VarKey=1>\n} Items;\n};',
+  + 'Unused Numerical item_count;<VarKey=1>\nNumerical item_total;<VarKey=2>\n} Items;\n};',
   'Root Dictionary Customer(id_customer, id_country)\n{\n           Categorical id_customer;\n'
-  + '           Numerical total = Product(quantity, price); <Label="x"> // total\n    {\n'
-  + '               Numerical item_count; <VarKey=1>\n    } Items;\n};',
+  + '           Numerical total = Product(quantity, price); <Label="x"> // total\n           {\n'
+  + '               Unused Numerical item_count; <VarKey=1>\n'
+  + '                      Numerical item_total; <VarKey=2>\n           } Items;\n};',
+);
+
+assertFormatted(
+  'align block braces with the surrounding type column at a two-space indent',
+  'Dictionary Customer\n{\n\tTable(Usage) Usages;\n\t{\n'
+  + '\t\t// Short calls\n\t\tNumerical `Count(Usages) where Duration <= 550`; <Cost=6.38188> <VarKey=1>\n'
+  + '\t} `Count(Usages) per Duration(2)` = TablePartitionCount(`TablePartition(Usages) per Duration(2)`);\n};',
+  'Dictionary Customer\n{\n         Table(Usage) Usages;\n         {\n'
+  + '\n                  // Short calls\n'
+  + '                  Numerical `Count(Usages) where Duration <= 550`; <Cost=6.38188> <VarKey=1>\n'
+  + '         } `Count(Usages) per Duration(2)` = TablePartitionCount(`TablePartition(Usages) per Duration(2)`);\n};',
+  { ...options, tabSize: 2 },
 );
 
 assertFormatted(
   'comments and quoted delimiters',
   '// Dictionary label\nDictionary D\n{\n// Variable note\nCategorical `name { // value`;\n'
   + 'Categorical text=Concat("a { // , = }","b"); // label\n};',
-  '// Dictionary label\nDictionary D\n{\n\n    // Variable note\n           Categorical `name { // value`;\n'
+  '// Dictionary label\nDictionary D\n{\n\n           // Variable note\n           Categorical `name { // value`;\n'
   + '           Categorical text = Concat("a { // , = }", "b"); // label\n};',
 );
 
@@ -55,20 +68,20 @@ assertFormatted(
 );
 
 assertFormatted(
-  'align types and separate comment groups in dictionaries and blocks',
+  'align full-line comments with types, not Unused, in dictionaries and blocks',
   'Dictionary D\n{\nUnused Numerical a;\nCategorical b; // label\n// first\n// second\n'
-  + 'Unused Categorical c;\n\n// already separated\n{\n// block member\nNumerical d; <VarKey=1>\n'
+  + 'Unused Categorical c;\n\n// already separated\n{\n// block member\nUnused Numerical d; <VarKey=1>\n'
   + '// block end\n} B;\n// dictionary end\n};',
-  'Dictionary D\n{\n    Unused Numerical a;\n           Categorical b; // label\n\n    // first\n'
-  + '    // second\n    Unused Categorical c;\n\n    // already separated\n    {\n\n'
-  + '        // block member\n               Numerical d; <VarKey=1>\n\n        // block end\n'
-  + '    } B;\n\n    // dictionary end\n};',
+  'Dictionary D\n{\n    Unused Numerical a;\n           Categorical b; // label\n\n           // first\n'
+  + '           // second\n    Unused Categorical c;\n\n           // already separated\n           {\n\n'
+  + '                      // block member\n               Unused Numerical d; <VarKey=1>\n\n'
+  + '                      // block end\n           } B;\n\n           // dictionary end\n};',
 );
 
 assertFormatted(
   'preserve CRLF when separating comments',
   'Dictionary D\r\n{\r\n// note\r\nNumerical x;\r\n};\r\n',
-  'Dictionary D\r\n{\r\n\r\n    // note\r\n           Numerical x;\r\n};\r\n',
+  'Dictionary D\r\n{\r\n\r\n           // note\r\n           Numerical x;\r\n};\r\n',
 );
 
 assertFormatted(
@@ -233,7 +246,7 @@ assert.strictEqual(formatKdic('}\n', options), undefined, 'unmatched closing bra
 assert.strictEqual(formatKdic('Dictionary D { { { } } };', options), undefined, 'ambiguous block nesting');
 assertFormatted('unknown call in a block derivation',
   'Dictionary D {\n{\nNumerical a; <VarKey=1>\n} B = Mystery(first, second);\n};',
-  `Dictionary D {\n    {\n               Numerical a; <VarKey=1>\n    } B = Mystery(first,\n${' '.repeat(18)}second);\n};`,
+  `Dictionary D {\n           {\n                      Numerical a; <VarKey=1>\n           } B = Mystery(first,\n${' '.repeat(25)}second);\n};`,
   { ...options, maxLineLength: 25 });
 assert.strictEqual(formatKdic('Dictionary D\r{\r};', options), undefined, 'isolated carriage return');
 

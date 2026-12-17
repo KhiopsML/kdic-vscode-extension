@@ -7,7 +7,7 @@ The extension checks dictionary structure as you type. With Khiops installed, yo
 ## Features
 
 - Syntax highlighting for dictionary declarations, types, derivations, metadata, comments, strings, and numbers
-- Format `.kdic` documents with VS Code's **Format Document** action or on save via `editor.formatOnSave`. Formatting aligns types, separates comment groups, preserves comments and existing derivation line breaks, and indents with spaces. Long non-`Structure` derivations wrap between operands when possible. Long operands, comments or indentation can exceed the [target width](#settings).
+- Format `.kdic` documents with VS Code's **Format Document** action or on save via `editor.formatOnSave`. Formatting aligns variable-block braces and full-line comments with surrounding types, separates comment groups, preserves comments and existing derivation line breaks, and indents with spaces. Long non-`Structure` derivations wrap between operands when possible. Long operands, comments or indentation can exceed the [target width](#settings).
 - Completions for keywords, types, dictionary names, dictionary key fields (non-derived categorical variables), derivation rules, compatible operand variables and blocks (in the right dictionary, with `.` for the scope above), `#Missing` for numerical operands, and date and time format metadata keys
 - Hover documentation for keywords, types, and derivation rules
 - Snippets for common dictionary declarations and table relationships

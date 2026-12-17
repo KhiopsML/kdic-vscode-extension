@@ -10,6 +10,11 @@ Notable changes to the Khiops Dictionary extension are documented here.
 - Capture Khiops logs through standard output on Windows.
 - Find the new macOS `MODL_openmpi` executable and disable MPI initialization for all Khiops runs, preventing macOS crashes and improving performance on Windows and Linux.
 - Automatically detect headers and field separators per source when creating dictionaries from one or multiple files, without manual format prompts. Multi-file creation continues after individual failures and leaves the destination unchanged if all sources fail.
+- Check the combined dictionary with Khiops before writing it, even when validation on save is disabled. A rejected or incomplete check leaves the destination unchanged.
+- Prevent dictionary creation from overwriting a file that appeared after the command started without approval to replace it.
+- Keep previous native diagnostics when a Khiops check cannot finish. **Show Output** explains the failure even with debug traces off.
+- Warn when the installed Khiops version differs from the documentation reference or cannot be determined, without blocking validation or dictionary creation.
+- Share dictionary parsing and operand scope resolution across validation, completion and native error reporting. Recognize multiline headers and declarations, and speed up formatting of large dictionaries.
 
 ## 0.3.0 - 2026-11-26
 

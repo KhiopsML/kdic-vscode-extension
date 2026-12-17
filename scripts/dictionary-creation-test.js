@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Tests dictionary generation, staging, and safe publication.
 'use strict';
 
 const assert = require('assert');
@@ -17,6 +18,7 @@ for (const [source, expected] of [
   assert.strictEqual(dictionaryPathFor(path.join('data', source)), path.join('data', expected));
 }
 
+// The generated scenario must run format detection before dictionary construction and preserve paths with spaces.
 const scenario = buildCreationScenario('/data with spaces/my data.txt', '/tmp with spaces/result.kdic');
 const scenarioLines = scenario.split('\n');
 const databaseNameLine = scenarioLines.indexOf(
@@ -31,6 +33,7 @@ assert.ok(databaseNameLine >= 0 && databaseNameLine < detectionLine && detection
 
 async function testCreation() {
   if (process.platform === 'win32') { return; }
+  // The fake binary writes only to the runner's staging paths; its OpenFile mode checks the assembled output.
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kdic-builder-test-'));
   const tmp = path.join(root, 'tmp');
   const binary = path.join(root, 'mock-khiops');
@@ -75,7 +78,7 @@ if (mode === 'error1' || mode === 'exit1') process.exitCode = 1;
   process.env.TMPDIR = tmp;
 
   const run = (src = source, dest = destination, publication = 'exclusive') => createDictionaries({
-    binary, sources: [src], destination: dest, publication, trace: () => {},
+    binary, sources: [src], destination: dest, publication, trace: () => { },
   });
   const assertClean = () => {
     assert.deepStrictEqual(fs.readdirSync(tmp), []);
@@ -93,6 +96,7 @@ if (mode === 'error1' || mode === 'exit1') process.exitCode = 1;
     assert.strictEqual(runs().at(-1).detectsFormat, true);
     assertClean();
 
+    // Both writers start together; exactly one may claim a destination created exclusively.
     const race = path.join(root, 'winner.kdic');
     const writers = [source, secondSource];
     const outcomes = await Promise.all(writers.map(file => run(file, race)));
@@ -143,6 +147,7 @@ if (mode === 'error1' || mode === 'exit1') process.exitCode = 1;
       assertClean();
     }
 
+    // Batch fixtures have distinct names so duplicate-name failures occur only in their dedicated mode.
     const sources = [source, secondSource, thirdSource];
     const combinedDestination = path.join(root, 'dictionary.kdic');
     const invalid = [];
@@ -151,7 +156,7 @@ if (mode === 'error1' || mode === 'exit1') process.exitCode = 1;
       for (const publication of ['exclusive', 'replace']) {
         if (publication === 'replace') { fs.writeFileSync(combinedDestination, 'original'); }
         const result = await createDictionaries({
-          binary, sources, destination: combinedDestination, publication, trace: () => {},
+          binary, sources, destination: combinedDestination, publication, trace: () => { },
         });
         const contents = fs.existsSync(combinedDestination) ? fs.readFileSync(combinedDestination, 'utf8') : undefined;
         invalid.push([mode, publication, result.ok, contents]);
@@ -164,10 +169,11 @@ if (mode === 'error1' || mode === 'exit1') process.exitCode = 1;
       ['inconclusive', 'exclusive', false, undefined], ['inconclusive', 'replace', false, 'original'],
     ]);
     process.env.KDIC_TEST_MODE = 'success';
+    // Individual source failures are recoverable if at least one generated dictionary remains valid.
     process.env.KDIC_TEST_FAILURES = JSON.stringify([secondSource]);
     const beforeBatch = fs.readFileSync(marker, 'utf8').trim().split('\n').length;
     const partial = await createDictionaries({
-      binary, sources, destination: combinedDestination, publication: 'exclusive', trace: () => {},
+      binary, sources, destination: combinedDestination, publication: 'exclusive', trace: () => { },
     });
     assert.strictEqual(partial.ok, true);
     if (partial.ok) {
@@ -184,10 +190,11 @@ if (mode === 'error1' || mode === 'exit1') process.exitCode = 1;
     assert.ok(!combined.includes('second.txt'));
     assertClean();
 
+    // No successful source means there is nothing to publish, even when replacing an approved destination.
     process.env.KDIC_TEST_FAILURES = JSON.stringify(sources);
     const failedDestination = path.join(root, 'failed-dictionary.kdic');
     const totalFailure = await createDictionaries({
-      binary, sources, destination: failedDestination, publication: 'exclusive', trace: () => {},
+      binary, sources, destination: failedDestination, publication: 'exclusive', trace: () => { },
     });
     assert.strictEqual(totalFailure.ok, false);
     if (!totalFailure.ok) { assert.strictEqual(totalFailure.failures.length, sources.length); }
@@ -196,12 +203,13 @@ if (mode === 'error1' || mode === 'exit1') process.exitCode = 1;
 
     fs.writeFileSync(failedDestination, 'original');
     const existingDestinationFailure = await createDictionaries({
-      binary, sources, destination: failedDestination, publication: 'replace', trace: () => {},
+      binary, sources, destination: failedDestination, publication: 'replace', trace: () => { },
     });
     assert.strictEqual(existingDestinationFailure.ok, false);
     assert.strictEqual(fs.readFileSync(failedDestination, 'utf8'), 'original');
     assertClean();
 
+    // A successful Khiops run must still report publication failures without leaving a partial destination.
     const readonly = path.join(root, 'readonly');
     process.env.KDIC_TEST_FAILURES = '[]';
     fs.mkdirSync(readonly);

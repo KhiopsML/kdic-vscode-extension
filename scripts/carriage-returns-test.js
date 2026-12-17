@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Tests detection and handling of isolated carriage returns in KDIC files.
 'use strict';
 
 const assert = require('assert');
@@ -9,7 +10,7 @@ const vscode = { workspace: { fs: { readFile: uri => readFile(uri) } } };
 const originalLoad = Module._load;
 let carriageReturns;
 try {
-  Module._load = function(request, ...args) {
+  Module._load = function (request, ...args) {
     return request === 'vscode' ? vscode : originalLoad.call(this, request, ...args);
   };
   carriageReturns = require('../out/carriage-returns');
@@ -21,6 +22,7 @@ const { hasLoneCarriageReturn, fileHasLoneCarriageReturn } = carriageReturns;
 const utf8 = text => Buffer.from(text, 'utf8');
 const utf16 = (text, bom) => Buffer.concat([Buffer.from(bom), Buffer.from(text, 'utf16le')]);
 
+// Detection is byte-based: CRLF is a line ending, while a lone CR inside quoted KDIC text must be preserved.
 assert.strictEqual(hasLoneCarriageReturn(utf8('a\nb\n')), false);
 assert.strictEqual(hasLoneCarriageReturn(utf8('a\r\nb\r\n')), false);
 assert.strictEqual(hasLoneCarriageReturn(utf8('Copy("a\rb")\r\n')), true);
@@ -31,6 +33,7 @@ assert.strictEqual(hasLoneCarriageReturn(utf16('a\r\nb', [0xff, 0xfe])), false, 
 assert.strictEqual(hasLoneCarriageReturn(utf16('a\rb', [0xff, 0xfe])), true, 'UTF-16: isolated CR');
 
 (async () => {
+  // Untitled and unreadable documents cannot be compared to disk, so they are not classified as mismatches.
   const file = scheme => ({ scheme });
   assert.strictEqual(await fileHasLoneCarriageReturn(file('untitled')), false);
   assert.strictEqual(await fileHasLoneCarriageReturn(file('file')), false, 'an unreadable file has none');

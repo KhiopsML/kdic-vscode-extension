@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Tests Khiops process execution and classification of run outcomes.
 'use strict';
 
 const assert = require('assert');
@@ -8,6 +9,7 @@ const os = require('os');
 const path = require('path');
 const { classifyKhiopsRun } = require('../out/khiops-validation');
 
+// Setup and process failures are inconclusive; only parsed diagnostics or a clean completed run are verdicts.
 for (const [name, error, output, verdict] of [
   ['setup', new Error('scenario unavailable'), '', 'unknown'],
   ['missing binary', { code: 'ENOENT' }, '', 'unknown'],
@@ -35,13 +37,13 @@ async function main() {
   let invocation;
   try {
     const { runKhiops } = require(runnerPath);
-    const missing = await runKhiops(path.join(directory, 'absent'), 'input.kdic', () => {});
+    const missing = await runKhiops(path.join(directory, 'absent'), 'input.kdic', () => { });
     assert.strictEqual(missing.verdict, 'unknown');
     assert.strictEqual(missing.error.code, 'ENOENT');
     const makeTemp = fs.mkdtempSync;
     try {
       fs.mkdtempSync = () => { throw new Error('cannot create scenario'); };
-      const setup = await runKhiops('mock', 'input.kdic', () => {});
+      const setup = await runKhiops('mock', 'input.kdic', () => { });
       assert.strictEqual(setup.verdict, 'unknown');
       assert.match(setup.reason, /cannot create scenario/);
     } finally {
@@ -52,13 +54,14 @@ async function main() {
       callback(error, 'Khiops.log\terror : mock error\n', 'stderr\n');
     };
     process.env._KHIOPS_SERIAL_NO_MPI = 'false';
+    // Vary the platform-specific argument construction without requiring three host operating systems.
     for (const testPlatform of ['win32', 'linux', 'darwin']) {
       Object.defineProperty(process, 'platform', { value: testPlatform });
       delete require.cache[runnerPath];
       const { execKhiops, findKhiopsBinary } = require(runnerPath);
       Object.defineProperty(process, 'platform', { value: platform });
 
-      const result = await execKhiops('mock-khiops', directory, 'scenario text', { timeout: 1234, trace: () => {} });
+      const result = await execKhiops('mock-khiops', directory, 'scenario text', { timeout: 1234, trace: () => { } });
       assert.deepStrictEqual(invocation.args, ['-b', '-i', path.join(directory, 'scenario.prm'), '-e', '/dev/stdout']);
       assert.strictEqual(invocation.binary, 'mock-khiops');
       assert.strictEqual(invocation.options.timeout, 1234);
@@ -72,14 +75,15 @@ async function main() {
       if (testPlatform === 'darwin') {
         const binary = path.join(directory, 'MODL_openmpi');
         fs.writeFileSync(binary, '');
-        assert.strictEqual(findKhiopsBinary(directory, () => {}), binary);
-        assert.strictEqual(findKhiopsBinary(binary, () => {}), binary);
+        assert.strictEqual(findKhiopsBinary(directory, () => { }), binary);
+        assert.strictEqual(findKhiopsBinary(binary, () => { }), binary);
         const traces = [];
         findKhiopsBinary('', message => traces.push(message));
         assert.ok(traces.includes('[Khiops] Trying: /Applications/Khiops.app/Contents/Resources/bin/MODL_openmpi'));
       }
     }
   } finally {
+    // Restore process globals and the child-process stub so later suites see the real runtime again.
     Object.defineProperty(process, 'platform', { value: platform });
     if (serialNoMpi === undefined) { delete process.env._KHIOPS_SERIAL_NO_MPI; }
     else { process.env._KHIOPS_SERIAL_NO_MPI = serialNoMpi; }

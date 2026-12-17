@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Regression tests for KDIC formatting and token preservation.
 'use strict';
 
 const assert = require('assert');
@@ -10,6 +11,7 @@ const { KdicTextDocument } = require('../out/kdic-text-document');
 
 const options = { tabSize: 4, insertSpaces: true };
 
+// Every formatting expectation also protects lexical content and must be stable on a second pass.
 function assertTokensUnchanged(before, after) {
   const tokens = text => tokenizeKdic(text).map(({ kind, text: value }) => [kind, value]);
   assert.deepStrictEqual(tokens(after), tokens(before));
@@ -25,19 +27,19 @@ function assertFormatted(name, before, expected, settings = options) {
 assertFormatted(
   'dictionary and variable-block indentation with normalized spacing',
   'Root   Dictionary  Customer (id_customer ,id_country)\n{\nCategorical  id_customer  ;\n'
-    + 'Numerical total=Product (quantity,price);<Label="x">// total\n{\n'
-    + 'Numerical item_count;<VarKey=1>\n} Items;\n};',
+  + 'Numerical total=Product (quantity,price);<Label="x">// total\n{\n'
+  + 'Numerical item_count;<VarKey=1>\n} Items;\n};',
   'Root Dictionary Customer(id_customer, id_country)\n{\n           Categorical id_customer;\n'
-    + '           Numerical total = Product(quantity, price); <Label="x"> // total\n    {\n'
-    + '               Numerical item_count; <VarKey=1>\n    } Items;\n};',
+  + '           Numerical total = Product(quantity, price); <Label="x"> // total\n    {\n'
+  + '               Numerical item_count; <VarKey=1>\n    } Items;\n};',
 );
 
 assertFormatted(
   'comments and quoted delimiters',
   '// Dictionary label\nDictionary D\n{\n// Variable note\nCategorical `name { // value`;\n'
-    + 'Categorical text=Concat("a { // , = }","b"); // label\n};',
+  + 'Categorical text=Concat("a { // , = }","b"); // label\n};',
   '// Dictionary label\nDictionary D\n{\n\n    // Variable note\n           Categorical `name { // value`;\n'
-    + '           Categorical text = Concat("a { // , = }", "b"); // label\n};',
+  + '           Categorical text = Concat("a { // , = }", "b"); // label\n};',
 );
 
 assertFormatted(
@@ -55,12 +57,12 @@ assertFormatted(
 assertFormatted(
   'align types and separate comment groups in dictionaries and blocks',
   'Dictionary D\n{\nUnused Numerical a;\nCategorical b; // label\n// first\n// second\n'
-    + 'Unused Categorical c;\n\n// already separated\n{\n// block member\nNumerical d; <VarKey=1>\n'
-    + '// block end\n} B;\n// dictionary end\n};',
+  + 'Unused Categorical c;\n\n// already separated\n{\n// block member\nNumerical d; <VarKey=1>\n'
+  + '// block end\n} B;\n// dictionary end\n};',
   'Dictionary D\n{\n    Unused Numerical a;\n           Categorical b; // label\n\n    // first\n'
-    + '    // second\n    Unused Categorical c;\n\n    // already separated\n    {\n\n'
-    + '        // block member\n               Numerical d; <VarKey=1>\n\n        // block end\n'
-    + '    } B;\n\n    // dictionary end\n};',
+  + '    // second\n    Unused Categorical c;\n\n    // already separated\n    {\n\n'
+  + '        // block member\n               Numerical d; <VarKey=1>\n\n        // block end\n'
+  + '    } B;\n\n    // dictionary end\n};',
 );
 
 assertFormatted(
@@ -79,7 +81,7 @@ assertFormatted(
   'wrap an overlong derivation at its operand instead of after equals',
   'Dictionary D {\nNumerical veryLongVariableName = Sum(firstOperand, secondOperand);\n};',
   'Dictionary D {\n           Numerical veryLongVariableName = Sum(firstOperand,\n'
-    + '                                                secondOperand);\n};',
+  + '                                                secondOperand);\n};',
   { ...options, maxLineLength: 50 },
 );
 
@@ -87,7 +89,7 @@ assertFormatted(
   'preserve CRLF and the trailing label when wrapping an operand',
   'Dictionary D {\r\nNumerical longVariableName = Sum(a, b); // label\r\n};\r\n',
   'Dictionary D {\r\n           Numerical longVariableName = Sum(a,\r\n'
-    + '                                            b); // label\r\n};\r\n',
+  + '                                            b); // label\r\n};\r\n',
   { ...options, maxLineLength: 45 },
 );
 
@@ -106,6 +108,7 @@ assertFormatted(
 );
 
 const narrow = { ...options, maxLineLength: 50 };
+// The outer call can move a nested call; its children must align to the final, not original, column.
 for (const [body, expected] of [
   ['Numerical x = Sum(12345678, Product(1,\n2));',
     `Numerical x = Sum(12345678,\n${' '.repeat(29)}Product(1,\n${' '.repeat(37)}2));`],
@@ -123,18 +126,18 @@ assertFormatted(
   'wrap long derivations at outer operand boundaries',
   'Dictionary D {\nNumerical value = Sum(firstOperand, Product(secondOperand, thirdOperand), fourthOperand);\n};',
   'Dictionary D {\n           Numerical value = Sum(firstOperand,\n'
-    + '                                 Product(secondOperand, thirdOperand),\n'
-    + '                                 fourthOperand);\n};',
+  + '                                 Product(secondOperand, thirdOperand),\n'
+  + '                                 fourthOperand);\n};',
   narrow,
 );
 
 assertFormatted(
   'preserve existing breaks and quoted commas while wrapping',
   'Dictionary D {\nCategorical x = Concat("quoted, operand",\n'
-    + '    otherOperand, lastOperand, "a long, single operand"); // label\n};',
+  + '    otherOperand, lastOperand, "a long, single operand"); // label\n};',
   'Dictionary D {\n           Categorical x = Concat("quoted, operand",\n'
-    + '                                  otherOperand,\n                                  lastOperand,\n'
-    + '                                  "a long, single operand"); // label\n};',
+  + '                                  otherOperand,\n                                  lastOperand,\n'
+  + '                                  "a long, single operand"); // label\n};',
   narrow,
 );
 
@@ -142,8 +145,8 @@ assertFormatted(
   'align existing continuation operands with newly wrapped operands',
   'Dictionary D {\nNumerical x = Sum(firstOperand,\nsecondOperand, thirdOperand, fourthOperand);\n};',
   'Dictionary D {\n           Numerical x = Sum(firstOperand,\n'
-    + '                             secondOperand,\n                             thirdOperand,\n'
-    + '                             fourthOperand);\n};',
+  + '                             secondOperand,\n                             thirdOperand,\n'
+  + '                             fourthOperand);\n};',
   { ...options, maxLineLength: 40 },
 );
 
@@ -151,8 +154,8 @@ assertFormatted(
   'measure existing continuations after aligning them',
   'Dictionary D {\nNumerical x = Sum(firstOperand,\nsecondOperand, thirdOperand, fourthOperand);\n};',
   'Dictionary D {\n         Numerical x = Sum(firstOperand,\n'
-    + '                           secondOperand,\n                           thirdOperand,\n'
-    + '                           fourthOperand);\n};',
+  + '                           secondOperand,\n                           thirdOperand,\n'
+  + '                           fourthOperand);\n};',
   { ...options, tabSize: 2, maxLineLength: 30 },
 );
 
@@ -182,7 +185,7 @@ assertFormatted(
   'leave an indivisible long operand intact',
   'Dictionary D {\nCategorical x = Concat("this operand is much longer than the line width", lastOperand);\n};',
   'Dictionary D {\n           Categorical x = Concat("this operand is much longer than the line width",\n'
-    + '                                  lastOperand);\n};',
+  + '                                  lastOperand);\n};',
   narrow,
 );
 
@@ -190,7 +193,7 @@ assertFormatted(
   'use CRLF for inserted derivation breaks',
   'Dictionary D {\r\nNumerical x = Sum(firstOperand, secondOperand, thirdOperand);\r\n};\r\n',
   'Dictionary D {\r\n           Numerical x = Sum(firstOperand,\r\n'
-    + '                             secondOperand,\r\n                             thirdOperand);\r\n};\r\n',
+  + '                             secondOperand,\r\n                             thirdOperand);\r\n};\r\n',
   narrow,
 );
 
@@ -220,10 +223,11 @@ assertFormatted(
   'do not split instance-building output names',
   'Dictionary D {\nEntity(Target) x = BuildEntity(firstOperand, secondOperand : outputOne, outputTwo);\n};',
   'Dictionary D {\n           Entity(Target) x = BuildEntity(firstOperand,\n'
-    + '                                          secondOperand : outputOne, outputTwo);\n};',
+  + '                                          secondOperand : outputOne, outputTwo);\n};',
   narrow,
 );
 
+// Ambiguous or unsafe structure is left untouched instead of guessing at indentation or statement ownership.
 assert.strictEqual(formatKdic('Dictionary D\n{\nNumerical x;\n', options), undefined, 'unclosed brace');
 assert.strictEqual(formatKdic('}\n', options), undefined, 'unmatched closing brace');
 assert.strictEqual(formatKdic('Dictionary D { { { } } };', options), undefined, 'ambiguous block nesting');

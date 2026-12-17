@@ -10,7 +10,7 @@ Built-in validation is intentionally best-effort and structural. The native Khio
 
 ## Features
 
-### Create a dictionary from a data file
+### Create a dictionary from data files
 
 Install Khiops, then choose **Create Khiops Dictionary from Data** from the Explorer file context menu, an editor tab's context menu, or the Command Palette. The palette uses the active file, or prompts for one file when no editor is active. Before building a dictionary, Khiops's **Detect File Format** feature detects whether the first line contains column names and identifies the field separator for each source; no manual format choices are needed.
 
@@ -47,17 +47,17 @@ Use VS Code's **Format Document** action to normalize indentation and spacing in
 
 Context-aware completions:
 
-| Context                     | Suggestions                                                                  |
-| --------------------------- | ---------------------------------------------------------------------------- |
-| Top level (outside `{}`)    | `Dictionary`, `Root Dictionary`                                              |
-| Inside a dictionary block   | All types (`Categorical`, `Numerical`, …), `Unused`, `Entity(…)`, `Table(…)` |
-| After `=` (derivation)      | All derivation rule functions with signatures and documentation              |
-| After `Entity(` or `Table(` | Dictionary names declared in the current file                                |
-| Dictionary key fields       | Non-derived categorical variables declared in that dictionary, excluding keys already listed |
-| After `<` (metadata key)    | `DateFormat`, `TimeFormat`, `TimestampFormat`, `TimestampTZFormat` — the key of the line's type first |
-| Numerical operand of a rule | `#Missing`, when the cursor follows `(` or `,` and the rule expects a `Numerical` there |
-| Operand of a rule           | Compatible variables and variable blocks of the dictionary the operand is resolved in (the secondary table for aggregations, `TableSelection`, `GetValue*`, …); each `.` goes one scope up. Nested rules with incompatible known return types are omitted |
-| Output after `:` or a following comma | Only variables of the target dictionary or mapped relation. An unresolved or ambiguous target gives no suggestions |
+| Context                               | Suggestions                                                                                                                                                                                                                                               |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Top level (outside `{}`)              | `Dictionary`, `Root` (inserts `Root Dictionary`), `Unused`                                                                                                                                                                                                |
+| Inside a dictionary block             | All native and advanced types, `Unused`, and derivation rules                                                                                                                                                                                             |
+| After `=` (derivation)                | All derivation rule functions with signatures and documentation                                                                                                                                                                                           |
+| After `Entity(` or `Table(`           | Dictionary names declared in the current file                                                                                                                                                                                                             |
+| Dictionary key fields                 | Non-derived categorical variables declared in that dictionary, excluding keys already listed                                                                                                                                                              |
+| After `<` (metadata key)              | `DateFormat`, `TimeFormat`, `TimestampFormat`, `TimestampTZFormat` — the key of the line's type first                                                                                                                                                     |
+| Numerical operand of a rule           | `#Missing`, when the cursor follows `(` or `,` and the rule expects a `Numerical` there                                                                                                                                                                   |
+| Operand of a rule                     | Compatible variables and variable blocks of the dictionary the operand is resolved in (the secondary table for aggregations, `TableSelection`, `GetValue*`, …); each `.` goes one scope up. Nested rules with incompatible known return types are omitted |
+| Output after `:` or a following comma | Only variables of the target dictionary or mapped relation. An unresolved or ambiguous target gives no suggestions                                                                                                                                        |
 
 Known incompatible inputs are omitted, not ranked lower. An `any` input does not filter by type.
 Relation names are inserted with backquotes and escaped when needed. Documents over 1,000,000
@@ -152,12 +152,11 @@ Configuration settings:
 - `kdic.enableDebugTraces` (`false` by default): enable verbose Khiops trace logs in the Output panel
 - `kdic.khiopsPath` (empty by default): path to the Khiops executable or its containing directory. Directory resolution uses `MODL_openmpi` on macOS and Linux, and `MODL.exe` on Windows. On macOS, use `/Applications/Khiops.app/Contents/Resources/bin/MODL_openmpi` (file) or `/Applications/Khiops.app/Contents/Resources/bin` (directory).
 
-Binary discovery order:
+An explicit `kdic.khiopsPath` overrides automatic discovery, even if the path is invalid. When the setting is empty, the extension checks the platform default:
 
-1. `kdic.khiopsPath`
-2. `%KHIOPS_HOME%\\bin\\MODL.exe` on Windows
-3. `/Applications/Khiops.app/Contents/Resources/bin/MODL_openmpi` on macOS
-4. `/usr/bin/MODL_openmpi` on Linux
+- Windows: `%KHIOPS_HOME%\bin\MODL.exe`
+- macOS: `/Applications/Khiops.app/Contents/Resources/bin/MODL_openmpi`
+- Linux: `/usr/bin/MODL_openmpi`
 
 If no binary is found, the extension falls back automatically to built-in validation.
 
@@ -215,7 +214,7 @@ npm run compile
 
 Then press **F5** in VS Code to open an Extension Development Host with the extension loaded.
 
-If you want native Khiops diagnostics, install the Khiops binary and configure `kdic.khiopsPath`. On Windows, `KHIOPS_HOME` is also checked automatically.
+Install Khiops for native diagnostics or dictionary creation. Set `kdic.khiopsPath` only if automatic discovery fails.
 
 ### Tests in a VS Code host
 
@@ -255,23 +254,27 @@ To also check the extension on a directory of real dictionaries (for example the
 
 ### Project structure
 
-| Path | Content |
-| ---- | ------- |
-| `src/extension.ts` | Entry point: registers language features, diagnostics and dictionary creation |
-| `src/dictionary-creation.ts`, `src/dictionary-builder.ts` | Dictionary creation command, private generation, checked assembly and publication |
-| `src/language-features.ts`, `src/operand-completion.ts`, `src/language-data.ts`, `src/derivation-rules.ts` | Completion, hover, and document-formatting integration, with their data (keywords, types, derivation rules) |
-| `src/diagnostics-controller.ts` | Built-in diagnostics while editing, native Khiops diagnostics on save |
-| `src/validator.ts`, `src/validation/` | Built-in validation: one small module per kind of check |
-| `src/syntax/` | `scan-document.ts`, `metadata.ts`, `structure.ts` and `call-tree.ts`: one revision's tokens, declarations, derivations, syntax issues and on-demand call parsing |
-| `src/semantics/` | `call-scopes.ts` and `operand-site.ts`: input and output scopes, types and cursor positions |
-| `src/khiops-runner.ts`, `src/khiops-version.ts`, `src/khiops-validation.ts` | Locating and running Khiops, reading its version, and reading its output |
-| `src/khiops-services.ts` | What the features that run Khiops share: output channel, debug traces, version warning |
-| `src/carriage-returns.ts` | Detects files with isolated carriage returns, which VS Code would corrupt in the editor |
-| `src/kdic-lexer.ts`, `src/kdic-syntax.ts`, `src/kdic-text-document.ts` | Tokenizer, shared syntax helpers, plain-text document |
-| `src/kdic-formatter.ts` | VS Code-independent KDIC whitespace formatter |
-| `syntaxes/`, `snippets/`, `language-configuration.json` | Highlighting, snippets, editing configuration |
-| `scripts/` | Unit tests (`npm test`), smoke-test CLI, VS Code host tests |
-| `openspec/specs/` | Behavior specifications |
+| Path                                                                        | Content                                                                                                                                                          |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/extension.ts`                                                          | Entry point: registers language features, diagnostics and dictionary creation                                                                                    |
+| `src/dictionary-creation.ts`, `src/dictionary-builder.ts`                   | Dictionary creation command, private generation, checked assembly and publication                                                                                |
+| `src/language-features.ts`                                                  | VS Code providers for completion, hover and document formatting                                                                                                  |
+| `src/completion-context.ts`, `src/operand-completion.ts`                    | Current-line triggers and partial words; dictionary keys and in-scope operand suggestions                                                                        |
+| `src/language-data.ts`, `src/derivation-rules.ts`                           | Keywords, types, metadata keys, missing values and the derivation rule catalogue                                                                                 |
+| `src/rule-maps.ts`                                                          | Indexes of rule parameter and return types, operand scopes and output targets                                                                                    |
+| `src/date-time-formats.ts`                                                  | Supported date, time, timestamp and timestamp-with-time-zone formats                                                                                             |
+| `src/diagnostics-controller.ts`                                             | Built-in diagnostics while editing, native Khiops diagnostics on save                                                                                            |
+| `src/validator.ts`, `src/validation/`                                       | Built-in validation: one small module per kind of check                                                                                                          |
+| `src/syntax/`                                                               | `scan-document.ts`, `metadata.ts`, `structure.ts` and `call-tree.ts`: one revision's tokens, declarations, derivations, syntax issues and on-demand call parsing |
+| `src/semantics/`                                                            | `call-scopes.ts` and `operand-site.ts`: input and output scopes, types and cursor positions                                                                      |
+| `src/khiops-runner.ts`, `src/khiops-version.ts`, `src/khiops-validation.ts` | Locating and running Khiops, reading its version, and reading its output                                                                                         |
+| `src/khiops-services.ts`                                                    | What the features that run Khiops share: output channel, debug traces, version warning                                                                           |
+| `src/carriage-returns.ts`                                                   | Detects files with isolated carriage returns, which VS Code would corrupt in the editor                                                                          |
+| `src/kdic-lexer.ts`, `src/kdic-syntax.ts`, `src/kdic-text-document.ts`      | Tokenizer, shared syntax helpers, plain-text document                                                                                                            |
+| `src/kdic-formatter.ts`                                                     | VS Code-independent KDIC whitespace formatter                                                                                                                    |
+| `syntaxes/`, `snippets/`, `language-configuration.json`                     | Highlighting, snippets, editing configuration                                                                                                                    |
+| `scripts/`                                                                  | Unit tests (`npm test`), smoke-test CLI, VS Code host tests                                                                                                      |
+| `openspec/specs/`                                                           | Behavior specifications                                                                                                                                          |
 
 The document scan records variable and block derivations in source order, not call trees. Validation
 and native error location parse those same ranges on demand. The call parser keeps operand boundaries
@@ -280,7 +283,7 @@ call open; validation checks closed calls only. The rule catalogue determines wh
 outputs, and the scope resolver leaves ambiguous dictionaries unresolved even if the expected type is
 known. No scan or reference index survives the request.
 
-`.github/copilot-instructions.md` describes the modules and the validation pipeline in more detail.
+See [the module guide](.github/copilot-instructions.md) and [the validation pipeline](src/validator.ts) for details.
 Run `node scripts/smoke-test.js [--errors-only] [directory]` after `npm run compile` to validate every `.kdic` file of a directory.
 
 The Khiops test corpus (LearningTest, kept outside this repository) is the regression reference. [corpus-expectations.json](corpus-expectations.json) lists the files of that corpus that have diagnostics: for each, the exact diagnostics, whether the Khiops binary itself accepts or rejects the file, and an optional note. Pass it to the smoke test:

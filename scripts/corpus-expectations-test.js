@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Tests reading, updating, and comparing stored corpus expectations.
 'use strict';
 
 const assert = require('assert');
@@ -25,6 +26,7 @@ const actual = new Map([
   ['e.kdic', ['1:1 error new']],
 ]);
 const result = compare(expected, actual, scanned);
+// A missing diagnostic on a scanned file is a regression change; a file outside this corpus is ignored.
 assert.deepStrictEqual(result.added, [{ file: 'e.kdic', diagnostics: ['1:1 error new'] }]);
 assert.deepStrictEqual(result.changed, [{ file: 'b.kdic', extra: ['4:1 error added'], missing: [] }]);
 assert.deepStrictEqual(result.gone, ['c.kdic'], 'a file of the corpus without diagnostics any more');
@@ -36,6 +38,7 @@ assert.deepStrictEqual(compare(expected, new Map([['a.kdic', ['1:1 error x']]]),
 
 // ── buildEntries: verdicts and notes are kept, new files are asked, other corpora's entries survive ──────────────
 (async () => {
+  // Failed checks must stay unknown even when partial output contains the word "error".
   const checks = new Map([
     ['setup', { error: new Error('no scenario'), output: '' }],
     ['missing', { error: { code: 'ENOENT' }, output: '' }],
@@ -60,6 +63,7 @@ assert.deepStrictEqual(compare(expected, new Map([['a.kdic', ['1:1 error x']]]),
   assert.deepStrictEqual(Object.keys(entries), ['a.kdic', 'b.kdic', 'd.kdic', 'e.kdic'], 'sorted by path');
 
   // ── the command line ───────────────────────────────────────────────────────────────────────────────────────────
+  // CLI fixtures cover nested files, reordered arguments, exact diff classes and invalid option combinations.
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'kdic-corpus-'));
   try {
     fs.mkdirSync(path.join(directory, 'sub'));
@@ -86,7 +90,7 @@ assert.deepStrictEqual(compare(expected, new Map([['a.kdic', ['1:1 error x']]]),
     assert.match(run.stdout, /new {6}sub\/bad\.kdic/);
 
     for (const args of [['--expected'], ['--expected', expectedFile, '--update-expected', expectedFile], ['--errors-only', '--expected', expectedFile],
-      ['--expected', path.join(directory, 'missing.json'), directory]]) {
+    ['--expected', path.join(directory, 'missing.json'), directory]]) {
       assert.strictEqual(smoke(...args).status, 2, args.join(' '));
     }
   } finally {

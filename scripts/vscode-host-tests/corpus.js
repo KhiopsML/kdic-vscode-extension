@@ -1,8 +1,7 @@
-'use strict';
-
 // Optional end-to-end tests on a directory of real .kdic files, run inside a real VS Code with the
 // packaged extension installed: set KDIC_VSCODE_CORPUS to the directory (see "Tests in a VS Code host"
 // in README.md). The files of the directory are only read: they are never saved.
+'use strict';
 
 const assert = require('assert');
 const fs = require('fs');
@@ -127,7 +126,7 @@ async function findAcceptedDictionary(files, binary) {
     const text = fs.readFileSync(file, 'utf8');
     if (!text.includes(' = ') && !/\t=\s/.test(text)) { continue; }
     if (expectedDiagnostics(text).length || /\r/.test(text)) { continue; }
-    const result = await runKhiops(binary, file, () => {});
+    const result = await runKhiops(binary, file, () => { });
     if (result.verdict === 'unknown') { throw new Error(`${file}: ${result.reason}`); }
     if (result.verdict === 'accepts') { return { file, text }; }
   }
@@ -135,7 +134,7 @@ async function findAcceptedDictionary(files, binary) {
 }
 
 async function testRealKhiops(directory, fixturesDirectory) {
-  const binary = findKhiopsBinary('', () => {});
+  const binary = findKhiopsBinary('', () => { });
   if (!binary) { console.log('INFO real Khiops: no Khiops binary found, native validation not tested'); return; }
 
   const config = vscode.workspace.getConfiguration('kdic');

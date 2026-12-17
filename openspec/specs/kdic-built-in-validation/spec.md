@@ -6,9 +6,10 @@ Report common structural and type problems while editing a Khiops dictionary, wi
 
 ## Scope and verification
 
-- Validation is best-effort and structural. It does not claim to be a complete parser: the native Khiops parser remains authoritative for secondary-table scopes, joins, and complex block contents.
+- Built-in validation checks structure and types, including secondary-table operands whose scope is known. The native Khiops parser remains authoritative for full semantic validation, including unresolved scopes, joins and complex block contents.
 - Language reference: [Khiops dictionary files](https://khiops.org/api-docs/kdic/dictionary-files/) and [variable blocks](https://khiops.org/api-docs/kdic/intro-block/).
-- `npm test` runs `scripts/validator-test.js` (examples of every requirement below, mostly matching message fragments) plus the editor-document lifecycle tests. `scripts/smoke-test.js` validates every `.kdic` file of a directory; on the local LearningTest corpus (3,362 files) it is the regression reference, with `corpus-expectations.json` recording the known diagnostics and whether Khiops itself rejects each file.
+- `npm test` includes the validator examples in `scripts/validator-test.js` and the editor-document lifecycle tests.
+- `scripts/smoke-test.js` validates every `.kdic` file in a directory. The regression reference is the local LearningTest corpus (3,376 files on 2026-12-17). `corpus-expectations.json` records expected diagnostics and the native Khiops verdict for each file with diagnostics.
 - `scripts/vscode-host-tests/` exercises the packaged extension in a real VS Code (see `README.md`): diagnostic positions after edits, save, external changes, and files with isolated carriage returns. With `KDIC_VSCODE_CORPUS` set to a directory of real dictionaries, it also checks that each file opened shows exactly the diagnostics of the validator.
 
 ## Requirements
@@ -84,11 +85,13 @@ The validator SHALL distinguish quoted text and comments from code when checking
 - **THEN** the validator reports a metadata syntax error
 
 ### Requirement: Date and time format metadata
-The validator SHALL check the metadata keys that give the external format of a date or time variable, as native Khiops does: `DateFormat` for `Date`, `TimeFormat` for `Time`, `TimestampFormat` for `Timestamp`, and `TimestampTZFormat` for `TimestampTZ`. The tags of a variable are those that follow the `;` ending its declaration, including on following lines. Key names are case-sensitive; other keys are not checked. The formats are those documented by Khiops: 16 date formats, 15 time formats, a date format and a time format joined by a space, `-`, `_` or `T` (or by nothing when neither has a separator) for timestamps, and a timestamp format followed by `zzzzz` or `zzzzzz` for timestamps with a time zone.
+The validator SHALL check format tags following a variable's `;`, including on subsequent lines, against the formats documented by Khiops. The case-sensitive keys are `DateFormat` for `Date`, `TimeFormat` for `Time`, `TimestampFormat` for `Timestamp` and `TimestampTZFormat` for `TimestampTZ`. This check ignores other keys.
 
 #### Scenario: Format key on its own type
-- **WHEN** a variable is followed by its format key with a string value, alone or among other tags
+- **WHEN** a variable is followed by its format key with a valid format string, alone or among other tags
 - **THEN** the validator reports nothing for that tag
+
+Valid strings include the 16 documented date formats and 15 time formats. A timestamp joins a date and a time with a space, `-`, `_` or `T`. The join may be empty only if neither format contains a separator. A timestamp with a time zone appends `zzzzz` or `zzzzzz` to a timestamp format.
 
 #### Scenario: Format key on another type
 - **WHEN** a format key follows a variable of another type
@@ -222,7 +225,7 @@ The validator SHALL check recognized variable-block members and closing declarat
 - **THEN** the validator reports an error on the tag; blocks of other or mixed types are not checked
 
 ### Requirement: Derivation type checks
-The validator SHALL compare the rule calls of derivations (`= rule(arg, …)`), including the calls nested in their arguments, with registered rule types, without claiming complete derivation analysis. A variable argument SHALL be looked up in the dictionary where its scope resolves it: the current dictionary, or, for an operand documented as secondary, the dictionary that the first operand's `Table(X)` or `Entity(X)` points to. An operand whose scope is not known SHALL NOT be checked against any dictionary.
+The validator SHALL check derivation calls, including nested calls, against registered rule types. It SHALL look up variable arguments in their resolved scope: the current dictionary by default, or the dictionary named by the first argument's `Table(X)` or `Entity(X)` for documented secondary operands. It SHALL NOT check an operand against any dictionary if its scope is unknown.
 
 #### Scenario: Return type mismatch
 - **WHEN** a call to registered `TableCount` is assigned to a `Categorical` variable

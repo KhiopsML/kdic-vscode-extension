@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Tests the VS Code dictionary-creation command and its publication flow.
 'use strict';
 
 const assert = require('assert');
@@ -11,6 +12,7 @@ const explorerMenus = require('../package.json').contributes.menus['explorer/con
   .filter(item => item.command === 'kdic.createDictionaryFromFile');
 const commandTitle = require('../package.json').contributes.commands
   .find(item => item.command === 'kdic.createDictionaryFromFile').title;
+// Catch manifest drift separately from command behavior: both single- and multi-select entry points are public UI.
 assert.strictEqual(commandTitle, 'Create Khiops Dictionary from Data');
 const formatDetectionAction = 'SourceDataTable.DatabaseSpec.Data.DatabaseFormatDetector.DetectFileFormat';
 assert.strictEqual(explorerMenus.length, 2);
@@ -23,6 +25,7 @@ async function main() {
     console.log('Dictionary command mock tests skipped on Windows.');
     return;
   }
+  // Keep every generated file and process marker isolated so the scenarios can assert exact cleanup and output.
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kdic-command-test-'));
   const binary = path.join(root, 'mock-khiops');
   const marker = path.join(root, 'scenarios');
@@ -55,7 +58,7 @@ async function main() {
       registerCommand: (id, callback) => {
         assert.strictEqual(id, 'kdic.createDictionaryFromFile');
         command = callback;
-        return { dispose() {} };
+        return { dispose() { } };
       },
       executeCommand: async (...args) => { actions.push(args); },
     },
@@ -74,12 +77,13 @@ async function main() {
       showTextDocument: async document => { shown = document.uri; },
     },
   };
-  const channel = { appendLine: line => output.push(line), show() {} };
+  const channel = { appendLine: line => output.push(line), show() { } };
 
   fs.writeFileSync(one, 'a\tb\n1\t2\n');
   fs.writeFileSync(two, 'a\tb\n1\t2\n');
   fs.mkdirSync(otherDirectory);
   fs.writeFileSync(multiSource, 'a\tb\n1\t2\n');
+  // This executable records Khiops scenarios and can independently fail generation or the final combined check.
   fs.writeFileSync(binary, `#!/usr/bin/env node
 const fs = require('fs');
 const path = require('path');
@@ -104,14 +108,15 @@ else {
 }
 `, { mode: 0o755 });
 
+  // Register against a small VS Code API double; restore Node's loader before executing the command.
   const originalLoad = Module._load;
   try {
-    Module._load = function(request, ...args) {
+    Module._load = function (request, ...args) {
       return request === 'vscode' ? vscode : originalLoad.call(this, request, ...args);
     };
     require('../out/dictionary-creation').registerDictionaryCreation({ subscriptions: [] }, {
       output: channel,
-      trace: () => {},
+      trace: () => { },
       checkVersion: async found => {
         assert.strictEqual(found, binary);
         versionChecks++;
@@ -135,6 +140,7 @@ else {
   const previousMode = process.env.KDIC_COMMAND_MODE;
   const previousFailures = process.env.KDIC_COMMAND_FAILURES;
   try {
+    // Cover both explicit file selection and the active-editor shortcut before testing cancellation.
     active = uri(two);
     await run(uri(one));
     assert.strictEqual(shown.fsPath, path.join(root, 'one.kdic'));
@@ -190,6 +196,7 @@ else {
     assert.ok(output.some(line => line.includes('mock creation error')));
     assert.deepStrictEqual(actions, []);
 
+    // A batch publishes one combined result only after its final open/check scenario succeeds.
     mode = 'success';
     confirmation = 'Replace';
     runs = count();
@@ -212,6 +219,7 @@ else {
     assert.strictEqual((combined.match(/^#Khiops .+$/gm) ?? []).length, 1);
     assert.ok(combined.indexOf('// one.txt') < combined.indexOf('// part.csv'));
 
+    // A failed source is reported but does not discard independent successful sources.
     process.env.KDIC_COMMAND_FAILURES = JSON.stringify([multiSource]);
     runs = count();
     const errorCount = errors.length;
@@ -228,6 +236,7 @@ else {
     assert.ok(combined.includes('// one.txt'));
     assert.ok(!combined.includes('// part.csv'));
 
+    // If every source fails, preserve both the pre-existing file and the editor's current document.
     process.env.KDIC_COMMAND_FAILURES = JSON.stringify([one, multiSource]);
     runs = count();
     const previousCombined = fs.readFileSync(path.join(root, 'dictionary.kdic'), 'utf8');
@@ -253,6 +262,7 @@ else {
     assert.strictEqual(confirmationCalls, confirmationsBeforeBatch + 1);
     assert.strictEqual(versionChecks, checksBeforeFinalBatch + 1);
 
+    // A rejected or inconclusive combined check must never publish or open the staged output.
     for (const [failure, detail] of [['duplicate', 'duplicate dictionary name'], ['inconclusive', 'check interrupted']]) {
       mode = failure;
       const before = openCalls;
@@ -275,6 +285,7 @@ else {
     await run(uri(one), [uri(one), uri(path.join(root, 'existing.kdic'))]);
     assert.strictEqual(count(), runs);
 
+    // Create a competing destination during the version probe to exercise the publication race deterministically.
     const conflicts = [];
     for (const [name, selection] of [['one.kdic', [uri(one)]], ['dictionary.kdic', [uri(one), uri(two)]]]) {
       competingDestination = path.join(root, name);

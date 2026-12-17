@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Tests completion items produced for KDIC documents.
 'use strict';
 
 const assert = require('assert');
@@ -26,6 +27,7 @@ class StringValue {
 class Hover {
   constructor(contents, range) { this.contents = contents; this.range = range; }
 }
+// Register the real providers against a minimal VS Code API double so assertions exercise production decisions.
 const vscode = {
   Position, Range, CompletionItem, Hover,
   MarkdownString: StringValue,
@@ -41,7 +43,7 @@ const vscode = {
 };
 const originalLoad = Module._load;
 try {
-  Module._load = function(request, ...args) {
+  Module._load = function (request, ...args) {
     return request === 'vscode' ? vscode : originalLoad.call(this, request, ...args);
   };
   require('../out/language-features').registerLanguageFeatures({ subscriptions: [] });
@@ -88,6 +90,7 @@ function normal(prefix) {
 }
 
 const tests = [
+  // Lexical context cases ensure quotes and metadata do not masquerade as comments or derivation assignments.
   ...[
     'Categorical "a//b"',
     'Categorical `a//b`',
@@ -243,7 +246,7 @@ const tests = [
     const prefix = 'Entity(Graph) x = BuildGraph(nodes, id, edges, first, last : Nodes, ';
     assert.deepStrictEqual(completions(prefix, before,
       '); };\nDictionary Graph { Table(Node) Nodes; };\nDictionary Node { Entity(Data) row; Categorical id; };'),
-    ['row', 'id']);
+      ['row', 'id']);
   }],
   ['expected type, variadic any and exhausted input are independent of scope', () => {
     const unresolved = completions('Numerical x = TableMean(unknown, ', VARIABLES.before, VARIABLES.after);
@@ -345,6 +348,7 @@ const tests = [
     const small = `${VARIABLES.before}${'  Numerical filler;\n'.repeat(1000)}`;
     assert.ok(completions('Numerical x = Sum(', small, VARIABLES.after).includes('age'));
   }],
+  // Blocks share the operand namespace, but only when their member type is compatible.
   ['variable blocks match the expected block type', () => {
     const before = `${VARIABLES.before}  {\n    Numerical a; <VarKey="a">\n  } zones;\n  {\n    Categorical c; <VarKey="a">\n  } categories;\n  {\n    Numerical b; <VarKey="a">\n`;
     const items = completionItems('  } Copy = CopyBlock(', before, VARIABLES.after);

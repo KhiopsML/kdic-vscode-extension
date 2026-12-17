@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Tests parsing and locating native Khiops validation diagnostics.
 'use strict';
 
 const assert = require('assert');

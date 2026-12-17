@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Tests scope- and type-aware completion of derivation operands.
 'use strict';
 
 const assert = require('assert');

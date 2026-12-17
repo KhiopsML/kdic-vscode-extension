@@ -1,7 +1,7 @@
-'use strict';
 // The known state of a corpus (such as LearningTest) for the smoke test: for every file that has diagnostics,
 // the exact diagnostics, whether Khiops itself rejects the file, and a free note. The paths are relative to
 // the corpus directory, so the file can be kept in this repository while the corpus stays elsewhere.
+'use strict';
 
 const fs = require('fs');
 

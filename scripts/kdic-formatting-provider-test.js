@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Tests the VS Code document-formatting provider for KDIC files.
 'use strict';
 
 const assert = require('assert');
@@ -23,12 +24,13 @@ class StringValue {
   appendMarkdown(value) { this.value += value; }
 }
 
+// Capture the registered formatter and provide only the VS Code APIs it needs, including document-scoped settings.
 const vscode = {
   Position,
   Range,
   MarkdownString: StringValue,
   SnippetString: StringValue,
-  CompletionItem: class {},
+  CompletionItem: class { },
   CompletionItemKind: { Keyword: 0, TypeParameter: 1, Function: 2, Class: 3, Property: 4, Constant: 5, Variable: 6 },
   TextEdit: { replace: (range, newText) => ({ range, newText }) },
   workspace: {
@@ -56,7 +58,7 @@ const vscode = {
 
 const originalLoad = Module._load;
 try {
-  Module._load = function(request, ...args) {
+  Module._load = function (request, ...args) {
     return request === 'vscode' ? vscode : originalLoad.call(this, request, ...args);
   };
   require('../out/language-features').registerLanguageFeatures({ subscriptions: [] });
@@ -64,6 +66,7 @@ try {
   Module._load = originalLoad;
 }
 
+// `source` represents the bytes on disk, which may differ from VS Code's decoded editor text.
 function document(text, source = text, scheme = 'file') {
   diskText = source;
   return {
@@ -107,7 +110,7 @@ async function run() {
   const customWidth = await format(longExpression);
   assert.strictEqual(customWidth[0].newText,
     'Dictionary D\n{\n           Numerical x = Sum(firstOperand,\n'
-      + '                             secondOperand,\n                             thirdOperand);\n};',
+    + '                             secondOperand,\n                             thirdOperand);\n};',
     'the configured width controls wrapping');
   maxLineLength = 45;
   const nested = await format('Dictionary D {\r\nNumerical x = Sum(12345678, Product(1,\r\n2)); // keep\r\n};');
@@ -120,6 +123,7 @@ async function run() {
 
   const editorText = 'Dictionary D\n{\nCategorical x = Copy("a\nb");\n};';
   const onDiskText = 'Dictionary D\n{\nCategorical x = Copy("a\rb");\n};';
+  // Formatting must be withheld when an isolated disk CR makes editor offsets unreliable.
   const carriageReturn = await format(editorText, undefined, onDiskText);
   assert.deepStrictEqual(carriageReturn, [], 'isolated carriage returns on disk get no edits');
 

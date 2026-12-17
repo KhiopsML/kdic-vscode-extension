@@ -1,3 +1,4 @@
+// Host tests for native validation outcomes, version gates, and stale runs.
 'use strict';
 
 const assert = require('assert');
@@ -5,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
 
-exports.run = async function(directory, extension, captured, { open, edit, waitFor, pause }) {
+exports.run = async function (directory, extension, captured, { open, edit, waitFor, pause }) {
   if (process.platform === 'win32') {
     console.log('SKIP version integration: POSIX mock executables');
     return;
@@ -24,6 +25,7 @@ exports.run = async function(directory, extension, captured, { open, edit, waitF
   const dictionary = 'Dictionary VersionTest\n{\n Categorical value;\n};\n';
   let sequence = 0;
   const count = file => fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').length : 0;
+  // Each fake executable has sidecar files for probes, runs, delays and injected failures; tests can pause a real child process deterministically.
   const mock = (name, version, status = 0) => {
     const binary = path.join(directory, `version-${name}`);
     files.push(binary, binary + '.probes', binary + '.runs', binary + '.wait', binary + '.done',
@@ -92,7 +94,7 @@ fi
     await waitFor(() => vscode.window.activeTextEditor?.document.uri.fsPath === destination,
       'The checked combined dictionary did not open in the editor');
     assert.match(fs.readFileSync(destination, 'utf8'), /Dictionary\s+Sales\b[\s\S]+Dictionary\s+Margin\b/);
-    const check = await runKhiops(binary, destination, () => {});
+    const check = await runKhiops(binary, destination, () => { });
     assert.strictEqual(check.verdict, 'accepts', check.output);
     console.log('PASS real batch with save validation off: duplicate rejected; distinct names published and reloaded');
   };
@@ -107,12 +109,13 @@ fi
     await save();
     await waitFor(() => count(binary + '.runs') === before + 1
       && vscode.languages.getDiagnostics(document.uri).some(item => item.source === 'khiops'),
-    'Version checking prevented native validation');
+      'Version checking prevented native validation');
     assert.deepStrictEqual(vscode.languages.getDiagnostics(document.uri).map(item => ({
       source: item.source, message: item.message,
     })), [{ source: 'khiops', message: 'mock validation completed' }], 'Version checking added diagnostics');
   };
   const concurrentOperations = async binary => {
+    // Validation and creation share one version probe even while that probe is waiting on the child process.
     await select(binary);
     fs.writeFileSync(binary + '.wait', '');
     await save();
@@ -148,6 +151,7 @@ fi
     await save();
     await waitFor(() => count(binary + '.runs') === 3 && !native().length, 'Pending warning blocked recovery');
 
+    // Change document or settings while a native check is held; its late failure must not warn for stale state.
     for (const change of ['edit', 'disable', 'path']) {
       await select(binary);
       await nativeEnabled(true);
@@ -225,6 +229,7 @@ fi
     await create(true);
     assert.strictEqual(count(unused + '.probes'), 0, 'Cancelled creation probed the version');
 
+    // A version result that becomes stale must not launch the slower parse step.
     for (const change of ['edit', 'disable', 'path']) {
       const binary = mock(`stale-${change}`, '11.0.2');
       await select(binary);
@@ -247,7 +252,7 @@ fi
     if (process.env.KDIC_VSCODE_REAL_KHIOPS) {
       const binary = process.env.KDIC_VSCODE_REAL_KHIOPS;
       const { readKhiopsVersion, KHIOPS_REFERENCE_VERSION } = require(path.join(extension.extensionPath, 'out', 'khiops-version'));
-      const result = await readKhiopsVersion(binary, () => {});
+      const result = await readKhiopsVersion(binary, () => { });
       assert.ok(result.ok, JSON.stringify(result));
       assert.strictEqual(result.version, '11.0.3-a.0');
       assert.strictEqual(KHIOPS_REFERENCE_VERSION, '11.0.2');

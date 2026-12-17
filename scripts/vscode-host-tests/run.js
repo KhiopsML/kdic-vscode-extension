@@ -1,7 +1,6 @@
-'use strict';
-
 // End-to-end tests run inside a real VS Code with the extension installed or loaded from source
 // (see "Tests in a VS Code host" in README.md).
+'use strict';
 
 const assert = require('assert');
 const fs = require('fs');

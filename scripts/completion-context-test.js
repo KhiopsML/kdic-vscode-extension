@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Tests line-local completion context and partial operand detection.
 'use strict';
 
 const assert = require('assert');
@@ -8,6 +9,7 @@ const { operandSiteAt } = require('../out/semantics/operand-site');
 const { DERIVATION_RULES } = require('../out/derivation-rules');
 const { RULE_MAPS } = require('../out/rule-maps');
 
+// Lexical markers inside strings, quoted names and metadata must not change the cursor's comment/derivation state.
 const cases = [
   ['"a//b= "', false, false],
   ['`a//b= `', false, false],
@@ -32,6 +34,7 @@ for (const [prefix, inComment, inDerivation] of cases) {
   assert.deepStrictEqual([result.inComment, result.inDerivation], [inComment, inDerivation], prefix);
 }
 
+// Metadata completion starts only while a tag key is being typed, never in its value or a comment.
 const metadataKeyCases = [
   ['<', true],
   ['Date d ; <', true],
@@ -79,6 +82,7 @@ for (const [prefix, expected] of hashWordCases) {
   assert.strictEqual(analyzeCompletionPrefix(prefix).hashWord, expected, prefix);
 }
 
+// The replacement span includes typed quoting and scope dots, but excludes completed or numeric operands.
 const partialCases = [
   ['Sum(', { length: 0, dots: 0, word: '' }],
   ['Sum(Ag', { length: 2, dots: 0, word: 'Ag' }],
@@ -101,6 +105,7 @@ for (const [prefix, expected] of partialCases) {
   assert.deepStrictEqual(partialOperand(prefix), expected, `partialOperand(${JSON.stringify(prefix)})`);
 }
 
+// A small rule catalogue keeps operand-position expectations explicit, including variadic and mapped outputs.
 const paramTypes = new Map([
   ['EQ', ['Numerical', 'Numerical']],
   ['Diff', ['Numerical', 'Numerical']],
@@ -121,6 +126,7 @@ function operandAt(text, rules) {
   return operandSiteAt(scanDocument(source), rules, source.length - partial.length, partial.dots);
 }
 
+// These cases exercise the real scan-to-operand path, not only the line-local prefix helper.
 const operandCases = [
   ['EQ(', 'Numerical'],
   ['Numerical x = EQ(Age, ', 'Numerical'],
@@ -170,6 +176,7 @@ for (const [text, expected] of operandCases) {
   assert.strictEqual(actual, expected, text);
 }
 
+// Every registered rule is checked at its next argument boundary to catch stale arity metadata.
 for (const rule of DERIVATION_RULES) {
   const types = RULE_MAPS.paramTypes.get(rule.label);
   const varargs = types.indexOf('...');

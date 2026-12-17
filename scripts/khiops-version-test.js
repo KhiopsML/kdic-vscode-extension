@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Tests Khiops version detection and compatibility warnings.
 'use strict';
 
 const assert = require('assert');
@@ -13,6 +14,7 @@ async function main() {
   const script = path.join(directory, 'version.js');
   const data = path.join(directory, 'result.json');
   const write = value => fs.writeFileSync(data, JSON.stringify(value));
+  // The executable reads a controllable response file so version parsing and timeout behavior need no Khiops install.
   fs.writeFileSync(script, `
 const fs = require('fs');
 const result = JSON.parse(fs.readFileSync(${JSON.stringify(data)}, 'utf8'));
@@ -31,13 +33,14 @@ if (result.slow) {
   fs.writeFileSync(binary, process.platform === 'win32'
     ? `@echo off\r\n"${process.execPath}" "${script}" %*\r\n`
     : `#!/bin/sh\nexec '${process.execPath.replace(/'/g, "'\\''")}' '${script.replace(/'/g, "'\\''")}' "$@"\n`,
-  { mode: 0o755 });
-  const read = () => readKhiopsVersion(binary, () => {});
+    { mode: 0o755 });
+  const read = () => readKhiopsVersion(binary, () => { });
   try {
     assert.strictEqual(versionWarning({ ok: true, version: KHIOPS_REFERENCE_VERSION, output: '' }), undefined);
     assert.match(versionWarning({ ok: true, version: '11.0.3', output: '' }), /11\.0\.3.*11\.0\.2/);
     assert.match(versionWarning({ ok: false, reason: 'failed', output: '' }), /could not be determined/);
 
+    // Accept documented stable, prerelease and build-metadata forms, but reject ambiguous or partial output below.
     for (const version of ['11.0.2', '10.3.2', '11.0.3', '12.0.0', '11.0.3-a.0', '11.0.2+custom', '11.0.2-a.0+build.1']) {
       write({ stdout: ` \tKhiops ${version} \t\r\n` });
       const result = await read();
@@ -61,7 +64,7 @@ if (result.slow) {
     assert.strictEqual(failed.ok, false);
     assert.match(failed.output, /probe failed/);
     assert.ok(failed.reason);
-    assert.strictEqual((await readKhiopsVersion(path.join(directory, 'missing'), () => {})).ok, false);
+    assert.strictEqual((await readKhiopsVersion(path.join(directory, 'missing'), () => { })).ok, false);
 
     write({ stdout: 'x'.repeat(70 * 1024) });
     assert.strictEqual((await read()).ok, false, 'Oversized output must fail');

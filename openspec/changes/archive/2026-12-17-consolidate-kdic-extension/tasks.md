@@ -75,9 +75,9 @@ The main sequence is 1 -> 2 -> 3 -> 4, then 5 and 6. Packages 7 and 8 are indepe
 
 ## 11. Integrated acceptance
 
-- [ ] 11.1 Run `npm test`, the LearningTest comparison and the source-only VS Code host suite in a fresh profile using the README procedure. Record the actual file count, native version, results and any platform gaps. Do not count skipped host or native checks as passes.
-- [ ] 11.2 Repeat the in-memory format/validate/format comparison on the review subset (files up to 64 KiB), plus the targeted larger cases. Verify stable output, unchanged tokens and comments, and no new built-in errors on previously clean inputs.
-- [ ] 11.3 Run `openspec validate consolidate-kdic-extension --strict` and match each review and architecture finding to its passing regression or documented cleanup. Verify no unrelated settings, dependencies or reference-version changes.
+- [x] 11.1 Run `npm test`, the LearningTest comparison and the source-only VS Code host suite in a fresh profile using the README procedure. Record the actual file count, native version, results and any platform gaps. Do not count skipped host or native checks as passes.
+- [x] 11.2 Repeat the in-memory format/validate/format comparison on the review subset (files up to 64 KiB), plus the targeted larger cases. Verify stable output, unchanged tokens and comments, and no new built-in errors on previously clean inputs.
+- [x] 11.3 Run `openspec validate consolidate-kdic-extension --strict` and match each review and architecture finding to its passing regression or documented cleanup. Verify no unrelated settings, dependencies or reference-version changes.
 
 ## Workflow follow-up
 
@@ -128,3 +128,20 @@ The main sequence is 1 -> 2 -> 3 -> 4, then 5 and 6. Packages 7 and 8 are indepe
 9: Both duplicate and inconclusive batches previously created and replaced files. Both dictionary suites now pass. Khiops 11.0.3-a.0: `Sales.csv` + `Sales.tsv` rejected (Dictionary Sales already exists); `Sales.csv` + `Margin.tsv` published in order and reloaded with empty output. The initial host assertion saw the previous Show Output panel. Closing it and waiting for activation verified the same outcomes and editor opening with save validation off in a fresh host.
 
 10: Removed compiled output before the move check. All 13 suites and the exact 3,376-file comparison passed after the move and after cleanup. Shared lexical rules remain in the lexer; syntax owns declarations and calls, semantics owns scope resolution. Removed write-only metadata fields, the empty hook and duplicate built-in maps (masking removed in 5). Verified real host activation and observed the subscribed channel's disposal at shutdown with a temporary probe. All five compiler checks passed without suppressions. `vsce ls`: 81 files, all 36 compiled modules, grammar, snippets, images and language configuration, no planning files. Latest vsce 4.1.1 still requires minimatch ^10.2.6; override unchanged.
+
+11.1: All 13 suites passed; exact LearningTest match (65/3,376). macOS source-only VS Code, fresh profile, 3,375 opened in 541s, 64 with diagnostics, no mismatches. VS Code refused `TestKhiops/Bugs/BuildDicoReadFailure/dictionary.kdic` as binary; it is not counted as a host pass. Real Khiops 11.0.3-a.0 passed creation, collision, reload, three native error locations and subsequent clearing; mock outcomes, version gates and mapped output completion passed. No Windows, Linux or unsupported hard-link filesystem run.
+
+11.2: 3,172 files up to 64 KiB: 3,139 changed, 25 unchanged, 8 refused. All 3,164 returned texts were stable on a second pass and token/comment identical, with no new errors on 3,103 previously clean texts. The same checks passed on eight generated cases (4k, 8k, 16k, 24k, each edited and already formatted).
+
+11.3: Strict validation passed. Against `ff1a156`, no change to the manifest (including settings), lockfile or reference version. Review findings and checks:
+
+| Finding | Regression or removal |
+| --- | --- |
+| Duplicate analysis, cursor-dependent structure, masked lines | 2–3: one scan and syntax publication boundary; validator and context suites cover offsets, quoting, comments and recovery |
+| Phantom names, block layout and trailing content | 3: validator and provider tests, native valid/invalid pairs and exact corpus comparison |
+| Call boundaries, scope ambiguity and repeated missing names | 4: validator, operand and native parser suites; shared ranges, on-demand calls and indexed references |
+| Missing outputs, invalid insertions and incompatible suggestions | 5: provider and operand suites, host mapped targets, controls around the size cutoff |
+| Second-pass drift and repeated string reconstruction | 6 and 11.2: formatter and provider tests, corpus invariants and warmed timings |
+| Unapproved overwrite and unchecked combined files | 7 and 9: both creation suites, concurrent writers, real host duplicate and clean reload |
+| Failed runs mistaken for acceptance | 8: runner, corpus and native parser suites; host failure, recovery and stale-run gates |
+| Coupled modules, unused state, compiler gaps and shipped plans | 10: clean build, lifecycle probe, shared maps with custom test maps preserved, strict compiler and package listing |

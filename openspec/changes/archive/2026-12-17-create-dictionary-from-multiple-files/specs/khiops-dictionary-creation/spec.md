@@ -50,25 +50,6 @@ The extension SHALL write a single-source dictionary beside its source using the
 - **WHEN** the user creates a dictionary from files whose first selected source is `/data/part-a.csv`
 - **THEN** the combined dictionary is `/data/dictionary.kdic`
 
-### Requirement: Source header choice
-For each source, the extension SHALL ask whether it has a header, explaining that a header supplies column names and that without one the first line is data. It SHALL pass each selected option to Khiops for that source.
-
-#### Scenario: Header choices are applied per source
-- **WHEN** the user selects different header options for multiple sources
-- **THEN** each Khiops run uses the option chosen for its source
-
-#### Scenario: Source has a header
-- **WHEN** the user selects the header option for a source
-- **THEN** Khiops is instructed to use the first line as column names
-
-#### Scenario: Source has no header
-- **WHEN** the user selects the no-header option for a source
-- **THEN** Khiops is instructed to treat the first line as data
-
-#### Scenario: Header choice cancelled
-- **WHEN** the user dismisses any header choice in a multi-file creation
-- **THEN** no Khiops run starts, no destination is created, and any existing destination remains unchanged
-
 ### Requirement: Dictionary built by Khiops
 For a single source, the extension SHALL have Khiops build the dictionary from that data table with its "Build dictionary from data table" action, run in batch mode, and SHALL use the dictionary Khiops saves as is. For multiple sources, it SHALL build each dictionary from its source alone and combine the successful dictionary bodies in selection order, retaining one generated `#Khiops <version>` header at the start and omitting duplicate header lines.
 
@@ -78,7 +59,7 @@ For a single source, the extension SHALL have Khiops build the dictionary from t
 - **AND** the dictionary is opened in the editor
 
 #### Scenario: Successful multi-file creation
-- **WHEN** Khiops successfully builds dictionaries for multiple selected sources
+- **WHEN** Khiops successfully builds dictionaries for multiple selected sources and accepts the combined result
 - **THEN** the combined destination contains one Khiops-generated dictionary per successful source in selection order
 - **AND** contains exactly one generated `#Khiops <version>` header line at the start
 - **AND** the combined dictionary is opened in the editor
@@ -87,28 +68,11 @@ For a single source, the extension SHALL have Khiops build the dictionary from t
 - **WHEN** Khiops is running for one or more sources
 - **THEN** a progress notification identifies the source currently being processed until its run ends
 
-### Requirement: Confirmation before overwriting
-The extension SHALL ask the user to confirm before replacing an existing destination file, and SHALL NOT start Khiops if the user declines.
-
-#### Scenario: Destination exists, user confirms
-- **WHEN** the single-file destination exists and the user confirms the replacement
-- **THEN** Khiops runs and, on success, the destination is replaced by the new dictionary
-
-#### Scenario: Multi-file destination exists, user confirms
-- **WHEN** the multi-file destination exists and the user confirms the replacement
-- **THEN** the extension processes all selected sources
-- **AND** replaces the destination with the combined result if at least one source succeeds
-- **AND** leaves the destination unchanged if every source fails
-
-#### Scenario: Destination exists, user declines
-- **WHEN** the destination exists and the user declines or dismisses the confirmation
-- **THEN** Khiops is not run and the destination is unchanged
-
 ### Requirement: Khiops errors
-For a single-file creation, the extension SHALL treat any `error` line in the Khiops output, including `fatal error`, as a failure, whatever the exit status. It SHALL show the first error and write the full Khiops output to the `Khiops` output channel. It SHALL NOT publish diagnostics.
+For each source, the extension SHALL treat any `error` line in the Khiops output, including `fatal error`, as a failure, whatever the exit status. It SHALL show the first error for each failed source and write the full Khiops output to the `Khiops` output channel. It SHALL NOT publish diagnostics.
 
 #### Scenario: Unreadable data file
-- **WHEN** Khiops reports `error : File … : Unable to open file` for the source file
+- **WHEN** Khiops reports `error : File … : Unable to open file` for the only source file
 - **THEN** an error message shows that error
 - **AND** the full output is available in the `Khiops` output channel
 - **AND** no destination file is created and no diagnostic is added to the Problems panel
@@ -122,37 +86,9 @@ For a single-file creation, the extension SHALL treat any `error` line in the Kh
 - **THEN** the error message contains the first and tells how many others the output channel lists
 
 ### Requirement: Failure to run Khiops
-For a single-file creation, the extension SHALL report as an error, and create nothing, a Khiops process that cannot be started, ends with a non-zero status without an `error` line, exceeds the time limit, or ends without having produced a dictionary file.
+The extension SHALL report a failed source and exclude its dictionary if the Khiops process cannot be started, ends with a non-zero status without an `error` line, exceeds the time limit, or ends without having produced a dictionary file.
 
 #### Scenario: Abnormal end
-- **WHEN** Khiops exits with a non-zero status and no `error` line, or exits without producing a dictionary
+- **WHEN** for the only source Khiops exits with a non-zero status and no `error` line, or exits without producing a dictionary
 - **THEN** an error message says that Khiops did not create the dictionary and refers to the `Khiops` output channel
 - **AND** no destination file is created and an existing destination is unchanged
-
-### Requirement: No partial result
-For a single source, the extension SHALL let Khiops write its dictionary to a temporary location and SHALL copy it to the destination only after a run without errors. For multiple sources, it SHALL assemble and publish one destination after all source runs have ended, including only successful dictionaries, and only if at least one source succeeds. Temporary files SHALL be removed once the operation ends, whatever its outcome.
-
-#### Scenario: Failed run over an existing dictionary
-- **WHEN** the user confirmed replacement of an existing single-file dictionary and the Khiops run fails
-- **THEN** the existing dictionary is unchanged
-
-#### Scenario: Failed source in a multi-file creation
-- **WHEN** Khiops reports an error, cannot complete a run, or produces no dictionary for one source while another source succeeds
-- **THEN** the extension reports the failed source and continues processing the remaining sources
-- **AND** the final destination contains only the dictionaries produced successfully
-- **AND** the full failed-run output is available in the `Khiops` output channel
-- **AND** the combined dictionary is opened in the editor
-
-#### Scenario: All multi-file runs fail
-- **WHEN** every selected source fails to produce a dictionary
-- **THEN** the extension does not create or replace `dictionary.kdic` at the destination
-- **AND** any existing destination remains unchanged
-- **AND** the extension reports the failures and writes each run's full output to the `Khiops` output channel
-
-#### Scenario: Temporary files
-- **WHEN** a single or multi-file creation ends, successfully or not
-- **THEN** no temporary scenario, output or dictionary file of that operation remains
-
-#### Scenario: Destination cannot be written
-- **WHEN** Khiops succeeds but the destination cannot be written
-- **THEN** an error message gives the destination and the reason, and an existing destination is unchanged

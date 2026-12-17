@@ -7,8 +7,8 @@
 ## 2. Explorer multi-selection workflow
 
 - [x] 2.1 Enable the Explorer command for eligible multi-selections, normalize and validate its selected resources, and choose `dictionary.kdic` beside the first source while preserving the single-file path; verify compilation and command behavior with `npm run compile && node scripts/dictionary-command-test.js`.
-- [x] 2.2 Ask and record each source's header choice before running Khiops, confirm the combined destination once, continue after per-source failures, report aggregated errors, and open the output only when at least one source succeeds; verify cancellation, per-source options, mixed-success and all-failure behavior with `node scripts/dictionary-command-test.js`.
-- [x] 2.3 Update `README.md` and `README.extension.md` to document Explorer multi-selection, per-file header choices, partial failures, the output location, and the absence of an output when all sources fail; verify the descriptions match the specification.
+- [x] 2.2 Confirm the combined destination once, detect each source's format automatically, continue after per-source failures, report aggregated errors, and open only a checked, published result; verify cancellation, per-source detection, mixed-success and all-failure behavior with `node scripts/dictionary-command-test.js`.
+- [x] 2.3 Update `README.md` and `README.extension.md` to document Explorer multi-selection, automatic detection, partial failures, the output location, and the absence of an output when all sources fail or the combined check fails; verify the descriptions match the specification.
 
 ## 3. Integration validation
 

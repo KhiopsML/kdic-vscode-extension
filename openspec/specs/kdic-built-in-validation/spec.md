@@ -375,7 +375,42 @@ The smoke-test CLI SHALL validate `.kdic` files recursively using the compiled v
 #### Scenario: Updating the known diagnostics
 - **WHEN** the CLI runs with `--update-expected <file>`
 - **THEN** it rewrites the file from the current diagnostics, keeping the Khiops verdict and the note of the files already listed and the entries of files that are not in the directory
-- **AND** for each file it does not know yet it runs the Khiops binary and records `rejects` or `accepts` (`unknown` when Khiops is not found or takes too long), then lists the files that have an error although Khiops accepts them
+- **AND** for each new entry it records `rejects` for a completed parser rejection even at exit zero, `accepts` only for successful completion without errors, and `unknown` for an inconclusive check
+- **AND** it lists the files with an error although Khiops accepts them
+
+#### Scenario: Inconclusive verdict
+- **WHEN** the executable is missing, a scenario cannot be prepared, the process cannot start, is interrupted, times out or exits unsuccessfully without a dictionary error
+- **THEN** the new entry receives `unknown` regardless of elapsed time or empty output
+
+### Requirement: Declaration boundaries independent of layout
+The validator SHALL distinguish a valid declaration or block tail from stray text regardless of the reviewed whitespace and line breaks.
+
+#### Scenario: Whitespace in block metadata
+- **WHEN** a numerical block member is written as `Numerical a; <VarKey = 1>` instead of `Numerical a; <VarKey=1>`
+- **THEN** both forms pass the same member and key checks without a type error
+
+#### Scenario: Block closing across lines
+- **WHEN** a named block ends with a valid `CopyBlock` derivation whose argument is on the next line, or its closing brace is adjacent to its name or on the preceding line
+- **THEN** the validator reports neither a missing block name or semicolon nor an unknown continuation line
+
+#### Scenario: Next declaration continues below
+- **WHEN** a declaration starts after another declaration's semicolon on the same line and its derivation wraps to the next line
+- **THEN** the validator does not report the start of that declaration as illegal trailing content
+
+#### Scenario: Invalid block or trailing text
+- **WHEN** a block has mixed types, an individually derived member, a missing name or terminator, or a declaration is followed by actual stray text
+- **THEN** the validator still reports the applicable error on the offending text
+
+### Requirement: Actual dictionary headers
+Only declarations in the document SHALL satisfy references to a dictionary.
+
+#### Scenario: Dictionary-like text
+- **WHEN** the only occurrence of `Dictionary Phantom` is in a string, metadata value, quoted variable name or comment
+- **THEN** both `Table(Phantom)` and `Entity(Phantom)` are reported as unknown relations
+
+#### Scenario: Real declaration later in the file
+- **WHEN** a referenced dictionary is declared later, including with a backquoted name
+- **THEN** the reference is recognized by its decoded name
 
 ## Known limitations
 

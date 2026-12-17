@@ -7,7 +7,7 @@ Users can currently build a dictionary from only one data file per command. When
 ## What Changes
 
 - Allow the Explorer creation command to accept multiple selected local data files.
-- Ask whether each selected file has a header, and build each source independently.
+- Detect each selected file's format with Khiops and build each source independently.
 - Combine successful dictionary outputs into `dictionary.kdic` in the folder of the first selected file.
 - Report failed sources while continuing with the others; do not create or replace `dictionary.kdic` if every source fails.
 - Preserve the existing single-file workflow and its destination naming.
@@ -18,11 +18,11 @@ Users can currently build a dictionary from only one data file per command. When
 
 ### Modified Capabilities
 
-- `khiops-dictionary-creation`: add multi-file selection, per-source header choices, a shared output destination, and isolated failure handling.
+- `khiops-dictionary-creation`: add multi-file selection, per-source detection, a shared output destination, and isolated failure handling.
 
 ## Impact
 
 - `package.json`: expose the Explorer command for a multi-file selection.
-- `src/dictionary-creation.ts` and `src/dictionary-builder.ts`: coordinate per-source choices, creation, output assembly, and reporting.
+- `src/dictionary-creation.ts` and `src/dictionary-builder.ts`: coordinate detection, creation, output assembly, and reporting.
 - Dictionary command and builder tests; the existing dictionary-creation specification.
 - `README.md` and `README.extension.md`: document the multi-file workflow.

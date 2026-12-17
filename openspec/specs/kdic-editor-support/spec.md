@@ -30,12 +30,13 @@ The extension SHALL offer completion items according to the current document pos
 - **THEN** the provider offers `Unused`, native and advanced types, and the registered derivation rules
 
 #### Scenario: Derivation context
-- **WHEN** completion is requested inside a block after an unquoted assignment `=` on the current line, excluding recognized metadata and comments
+- **WHEN** completion is requested inside a block after an unquoted assignment `=` on the current line, excluding recognized metadata or a comment, and outside an operand or output name
 - **THEN** the provider offers the registered derivation rules rather than type and `Unused` entries
 
 #### Scenario: Relation target
 - **WHEN** completion is requested immediately after `Entity(` or `Table(`, allowing whitespace
-- **THEN** the provider offers dictionary names found in the current document, excluding commented-out declarations
+- **THEN** the provider offers actual dictionary names from the current document, excluding apparent declarations in comments, strings, metadata values and quoted identifiers
+- **AND** selecting a name such as `Order Lines` inserts it between backquotes, with any internal backquotes doubled
 
 #### Scenario: Comment marker
 - **WHEN** the current line prefix contains an unquoted `//` comment marker, including after quoted text containing `//`
@@ -73,14 +74,14 @@ The provider is also triggered by typing `<`.
 
 #### Scenario: Variables as operands
 - **WHEN** completion is requested where an operand starts in a call of a known rule (right after `(` or `,`, or after the scope operator `.`), in a derivation, outside comments and quoted text
-- **THEN** the provider also offers the variables of the dictionary Khiops resolves that operand in: every variable of the dictionary, including those declared below and those marked `Unused`, except the variable whose derivation is being written
-- **AND** the variable blocks of that dictionary, named by the `Name` after their closing `}`, are offered too, with the detail `Block`
+- **THEN** the provider offers compatible variables of the dictionary Khiops resolves that operand in, including those declared below and those marked `Unused`, except the variable whose derivation is being written
+- **AND** compatible variable blocks of that dictionary, named by the `Name` after their closing `}`, are offered with the detail `Block`
 - **AND** the operands of a table or entity rule documented as secondary (aggregations, `TableSelection`, `GetValue*`, `GetBlock*`) get the variables of the dictionary the first operand's `Table(X)` or `Entity(X)` points to, while the others get those of the current dictionary
 - **AND** each `.` before the operand goes one scope up, as in a derivation; more dots than scopes offers no variable
-- **AND** the variables of the type the rule expects at that position (a block, where a block is expected) come first; the others are still offered, since the rule may be overloaded or its signature incomplete
+- **AND** known incompatible variables, blocks and nested rule results are omitted rather than ranked lower; an `any` input does not filter by type
 - **AND** a name that must be written between backquotes is inserted with them; when the opening backquote was typed, the name replaces it and the closing one VS Code added
 - **WHEN** the rule is not registered, its first operand does not resolve to a dictionary declared exactly once in the file, or the position is not the start of an operand
-- **THEN** no variable is offered
+- **THEN** no variable is offered for an unresolved operand scope
 - **WHEN** the user has typed a `.` that is not before a name (after a name, a quote or a number)
 - **THEN** nothing is offered
 
@@ -143,12 +144,14 @@ The extension SHALL suggest operands from the dictionary in which each documente
 - **THEN** suggestions come from the corresponding source-table dictionary or dictionaries, not an unrelated dictionary
 
 #### Scenario: Output mapping
-- **WHEN** completion is requested for an output name after `:` in a supported instance-building rule
-- **THEN** suggestions come from the target dictionary declared by the containing `Entity` or `Table` variable
+- **WHEN** completion is requested after `:` or a subsequent output comma in a supported instance-building rule
+- **THEN** the provider offers only target variables from the dictionary declared by the containing `Entity` or `Table` variable or its designated mapped relation
+- **AND** it does not offer source operands, blocks, derivation rules or `#Missing` in place of target names
 
 #### Scenario: Unresolved source or target dictionary
 - **WHEN** the dictionary for a source operand or output mapping cannot be determined unambiguously
 - **THEN** the extension offers no variable suggestions for that operand
+- **AND** at an unresolved output name it does not fall back to the rule catalogue
 
 ### Requirement: Snippets and editing configuration
 The extension SHALL contribute KDIC snippets and language editing configuration.
@@ -235,6 +238,17 @@ Formatting SHALL NOT require the document to pass built-in or native validation,
 #### Scenario: Isolated carriage return
 - **WHEN** the underlying `.kdic` file contains an isolated carriage return that VS Code represents as a line break
 - **THEN** the formatter returns no edits for the document
+
+### Requirement: Stable layout after wrapping
+Formatting SHALL align nested continuation operands to their final positions on the first invocation, without introducing built-in errors merely by wrapping a valid declaration.
+
+#### Scenario: Outer break moves a nested call
+- **WHEN** a width of 45 and tab size of 4 cause `Numerical x = Sum(12345678, Product(1,` followed by `2));` inside a dictionary to wrap before `Product`
+- **THEN** the `2` aligns under the `1` of `Product` in the resulting text and a second format request produces no edits
+
+#### Scenario: Shared declaration line
+- **WHEN** a long derivation follows another declaration on the same line and the formatter wraps that derivation
+- **THEN** the built-in validator does not report a new trailing-content error and a second format request produces no edits
 
 ## Known limitations
 

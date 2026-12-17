@@ -64,8 +64,8 @@ if (mode === 'error1' || mode === 'exit1') process.exitCode = 1;
 `, { mode: 0o755 });
   process.env.TMPDIR = tmp;
 
-  const run = (src = source, dest = destination) => createDictionary({
-    binary, source: src, destination: dest, trace: () => {},
+  const run = (src = source, dest = destination, publication = 'exclusive') => createDictionary({
+    binary, source: src, destination: dest, publication, trace: () => {},
   });
   const assertClean = () => {
     assert.deepStrictEqual(fs.readdirSync(tmp), []);
@@ -81,6 +81,26 @@ if (mode === 'error1' || mode === 'exit1') process.exitCode = 1;
     assert.match(fs.readFileSync(destination, 'utf8'), /^#Khiops 11\.0\.3-a\.0/m);
     assert.strictEqual(runs().at(-1).detectsFormat, true);
     assertClean();
+
+    const race = path.join(root, 'winner.kdic');
+    const writers = [source, secondSource];
+    const outcomes = await Promise.all(writers.map(file => run(file, race)));
+    assert.strictEqual(outcomes.filter(result => result.ok).length, 1);
+    const winner = writers[outcomes.findIndex(result => result.ok)];
+    assert.match(outcomes.find(result => !result.ok).reason, /EEXIST/);
+    assert.strictEqual(fs.readFileSync(race, 'utf8'),
+      `#Khiops 11.0.3-a.0\nDictionary Mock { Categorical value; }; // ${path.basename(winner)}\n`);
+    assertClean();
+
+    fs.writeFileSync(destination, 'protected');
+    fs.chmodSync(destination, 0o444);
+    try {
+      assert.strictEqual((await run(source, destination, 'replace')).ok, false);
+      assert.strictEqual(fs.readFileSync(destination, 'utf8'), 'protected');
+      assertClean();
+    } finally {
+      fs.chmodSync(destination, 0o644);
+    }
 
     fs.writeFileSync(destination, 'original');
     process.env.KDIC_TEST_FAILURES = JSON.stringify([source]);

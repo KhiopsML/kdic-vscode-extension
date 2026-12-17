@@ -50,9 +50,9 @@ The main sequence is 1 -> 2 -> 3 -> 4, then 5 and 6. Packages 7 and 8 are indepe
 
 ## 7. Prevent unapproved replacement (independent, urgent)
 
-- [ ] 7.1 In `scripts/dictionary-command-test.js`, create the destination during the version check for both one and multiple sources. Reproduce the overwrite deterministically without a timer; assert the competing bytes survive and no result opens.
-- [ ] 7.2 Pass the destination decision from `dictionary-creation.ts` to `dictionary-builder.ts` and publish exclusively when no replacement was approved. Test with two competing writers in a temporary directory: exactly one succeeds, and the other's failure leaves the winning bytes intact.
-- [ ] 7.3 Run both dictionary test scripts for cancellation, confirmed replacement, read-only destinations, conflict reporting and cleanup. Document the conflict behavior in both READMEs and check it against the command tests.
+- [x] 7.1 In `scripts/dictionary-command-test.js`, create the destination during the version check for both one and multiple sources. Reproduce the overwrite deterministically without a timer; assert the competing bytes survive and no result opens.
+- [x] 7.2 Pass the destination decision from `dictionary-creation.ts` to `dictionary-builder.ts` and publish exclusively when no replacement was approved. Test with two competing writers in a temporary directory: exactly one succeeds, and the other's failure leaves the winning bytes intact.
+- [x] 7.3 Run both dictionary test scripts for cancellation, confirmed replacement, read-only destinations, conflict reporting and cleanup. Document the conflict behavior in both READMEs and check it against the command tests.
 
 ## 8. Distinguish rejection from failure to run (independent, urgent)
 
@@ -120,3 +120,5 @@ The main sequence is 1 -> 2 -> 3 -> 4, then 5 and 6. Packages 7 and 8 are indepe
 5: Registered BuildEntity initially returned 314 rules instead of three target variables. All suites pass after migration. Same four completion inputs as 1.3: 0.207 / 14.721 / 14.088 / 0.039 ms. The host check was added for the integrated run.
 
 6: Nested `2` initially moved from column 47 to 37 on a second pass, now 37 on the first pass. All suites passed. Same machine and inputs: 24k edited 43.9x faster; 8k to 16k ratio 2.15 vs 3.71. Validation 0.203 / 15.016 ms; completion 0.116 / 14.024 / 14.628 / 0.039 ms.
+
+7: Both command paths previously overwrote and opened the competing file. Both now preserve the bytes and report the conflict. Real concurrent publication on macOS produced one complete winner and one EEXIST. Both dictionary suites passed. Windows and filesystems without hard links were not exercised.

@@ -33,6 +33,9 @@ With Khiops installed, choose **Create Khiops Dictionary from Data** from the Ex
 
 Sources must be local files on the extension host, not `.kdic` files. For one file, the dictionary is created beside it, replacing its final extension. For several files selected in the Explorer, successfully generated dictionaries are combined into `dictionary.kdic` in the folder of the first selected file. You are asked before an existing destination is replaced. If format detection fails, that source is reported as failed without a manual fallback, and its full Khiops output is available in the **Khiops** output channel; other sources continue to be processed. If every source fails, no output is written and an existing destination is preserved. Paths containing line breaks cannot be used. The command uses `kdic.khiopsPath`, or the automatic locations below when it is empty; it is available even when native validation is disabled.
 
+If the destination appears while creation is running, the command reports a conflict and leaves the
+other file untouched and unopened. It never falls back to overwriting when exclusive creation fails.
+
 ## Native Khiops Validation
 
 Native validation is enabled by default. Configure the executable path in VS Code settings when it is not discovered automatically:

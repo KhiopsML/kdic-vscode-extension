@@ -16,6 +16,10 @@ Install Khiops, then choose **Create Khiops Dictionary from Data** from the Expl
 
 The source must be a local file on the extension host, not a `.kdic`. For one file, Khiops creates a `.kdic` beside it, replacing its final extension. For several files selected in the Explorer, the extension combines the dictionaries generated successfully into `dictionary.kdic` in the folder of the first selected file. It asks before replacing an existing destination. If format detection fails, that source is reported as failed without a manual fallback, and its full Khiops output is available in the **Khiops** output channel. Other sources are still processed; if all fail, no output is written and an existing destination is preserved. Paths containing line breaks cannot be used.
 
+If another writer creates the destination during generation, the command reports the conflict and
+neither replaces nor opens that file. Exclusive creation requires a filesystem supporting hard links;
+the command reports a failure rather than falling back to an overwrite.
+
 Creation uses `kdic.khiopsPath` or, when it is empty, the platform's automatic location described below. It works independently of `kdic.enableKhiopsValidation`.
 
 ### Syntax Highlighting

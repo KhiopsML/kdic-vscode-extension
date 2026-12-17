@@ -47,6 +47,7 @@ async function main() {
   const actions = [];
   const progressMessages = [];
   let versionChecks = 0;
+  let competingDestination;
   const vscode = {
     Uri: { file: uri },
     ProgressLocation: { Notification: 1 },
@@ -107,6 +108,7 @@ else fs.writeFileSync(target, '#Khiops 11.0.3-a.0\\n// ' + path.basename(source)
         assert.strictEqual(found, binary);
         versionChecks++;
         fs.writeFileSync(checked, '');
+        if (competingDestination) { fs.writeFileSync(competingDestination, 'other writer', { flag: 'wx' }); }
       },
     });
   } finally {
@@ -241,9 +243,28 @@ else fs.writeFileSync(target, '#Khiops 11.0.3-a.0\\n// ' + path.basename(source)
     assert.strictEqual(confirmationCalls, confirmationsBeforeBatch + 1);
     assert.strictEqual(versionChecks, checksBeforeFinalBatch + 1);
 
+    confirmation = undefined;
+    const beforeCancel = versionChecks;
+    const saved = fs.readFileSync(shown.fsPath);
+    await run(uri(one), [uri(one), uri(two)]);
+    assert.strictEqual(versionChecks, beforeCancel);
+    assert.deepStrictEqual(fs.readFileSync(shown.fsPath), saved);
+
     runs = count();
     await run(uri(one), [uri(one), uri(path.join(root, 'existing.kdic'))]);
     assert.strictEqual(count(), runs);
+
+    const conflicts = [];
+    for (const [name, selection] of [['one.kdic', [uri(one)]], ['dictionary.kdic', [uri(one), uri(two)]]]) {
+      competingDestination = path.join(root, name);
+      fs.unlinkSync(competingDestination);
+      const before = openCalls;
+      const reported = errors.length;
+      await run(uri(one), selection);
+      conflicts.push([name, fs.readFileSync(competingDestination, 'utf8') === 'other writer',
+        openCalls - before, errors.slice(reported).some(message => message.includes(name) && /exist/i.test(message))]);
+    }
+    assert.deepStrictEqual(conflicts, [['one.kdic', true, 0, true], ['dictionary.kdic', true, 0, true]]);
   } finally {
     if (previousMode === undefined) { delete process.env.KDIC_COMMAND_MODE; }
     else { process.env.KDIC_COMMAND_MODE = previousMode; }

@@ -7,7 +7,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import {
   createDictionary, createDictionaries, dictionaryPathFor, scenarioPathProblem,
-  type DictionaryBatchCreationResult, type DictionaryBatchOptions, type DictionaryCreationResult,
+  type DictionaryBatchCreationResult, type DictionaryBatchOptions, type DictionaryCreationResult, type Publication,
 } from './dictionary-builder';
 import { findKhiopsBinary } from './khiops-runner';
 import { showErrorWithOutput, type KhiopsServices } from './khiops-services';
@@ -75,12 +75,12 @@ async function pathExists(target: string): Promise<boolean> {
   }
 }
 
-/** Whether the destination can be written: it is free, or the user agrees to replace it. */
-async function confirmDestination(destination: string): Promise<boolean> {
-  if (!await pathExists(destination)) { return true; }
+/** A free name grants no permission to replace a file that might appear later. */
+async function confirmDestination(destination: string): Promise<Publication | undefined> {
+  if (!await pathExists(destination)) { return 'exclusive'; }
   const choice = await vscode.window.showWarningMessage(
     `Replace the existing dictionary ${destination}?`, { modal: true }, 'Replace');
-  return choice === 'Replace';
+  return choice === 'Replace' ? 'replace' : undefined;
 }
 
 /** Tells the user why the creation failed, with the first Khiops error, and logs the whole Khiops output. */
@@ -131,7 +131,8 @@ async function createFromFile(uri: vscode.Uri | undefined, services: KhiopsServi
   const binary = await findBinary(source, services);
   if (!binary) { return; }
 
-  if (!await confirmDestination(destination)) { return; }
+  const publication = await confirmDestination(destination);
+  if (!publication) { return; }
 
   const result = await vscode.window.withProgress({
     location: vscode.ProgressLocation.Notification,
@@ -143,6 +144,7 @@ async function createFromFile(uri: vscode.Uri | undefined, services: KhiopsServi
       binary,
       source: source.fsPath,
       destination,
+      publication,
       trace: services.trace,
     });
   });
@@ -173,7 +175,8 @@ async function createFromMultipleFiles(sources: vscode.Uri[], services: KhiopsSe
   if (!binary) { return; }
 
   const batchSources: DictionaryBatchOptions['sources'] = sources.map(source => ({ source: source.fsPath }));
-  if (!await confirmDestination(destination)) { return; }
+  const publication = await confirmDestination(destination);
+  if (!publication) { return; }
 
   const result = await vscode.window.withProgress({
     location: vscode.ProgressLocation.Notification,
@@ -185,6 +188,7 @@ async function createFromMultipleFiles(sources: vscode.Uri[], services: KhiopsSe
       binary,
       sources: batchSources,
       destination,
+      publication,
       trace: services.trace,
       onSourceStarted: source => progress.report({ message: `Creating dictionary from ${path.basename(source)}` }),
     });

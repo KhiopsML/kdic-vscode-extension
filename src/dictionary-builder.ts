@@ -12,6 +12,9 @@ import { khiopsErrorMessages } from './khiops-validation';
 
 const CREATION_TIMEOUT_MS = 120_000;
 
+/** Replacement is possible only with the user's explicit authorization. */
+export type Publication = 'exclusive' | 'replace';
+
 /** How a creation ended. On failure, `reason` says why, and `errors` holds the errors Khiops printed. */
 export type DictionaryCreationResult =
   | { ok: true }
@@ -27,6 +30,7 @@ export interface DictionaryCreationOptions {
   binary: string;
   source: string;
   destination: string;
+  publication: Publication;
   trace: Trace;
 }
 
@@ -35,6 +39,7 @@ export interface DictionaryBatchOptions {
   binary: string;
   sources: DictionaryBatchSource[];
   destination: string;
+  publication: Publication;
   trace: Trace;
   onSourceStarted?: (source: string) => void;
 }
@@ -109,13 +114,17 @@ function runFailure(run: KhiopsProcessResult, dictionary: string): DictionaryCre
 }
 
 /**
- * Replaces `destination` by `dictionary`. The copy goes through a staging folder beside the destination
- * and is renamed over it, so a failure at any step leaves an existing destination as it was.
+ * Stage complete bytes on the destination filesystem. Linking creates a new name atomically or fails:
+ * checking existence before a rename would still allow an unapproved overwrite.
  */
-function publish(dictionary: string, destination: string): Promise<void> {
+function publish(dictionary: string, destination: string, publication: Publication): Promise<void> {
   return withTemporaryDirectory(path.dirname(destination), '.kdic-create-', async staging => {
     const staged = path.join(staging, 'dictionary.kdic');
     fs.copyFileSync(dictionary, staged, fs.constants.COPYFILE_EXCL);
+    if (publication !== 'replace') {
+      fs.linkSync(staged, destination);
+      return;
+    }
     if (fs.existsSync(destination)) { fs.accessSync(destination, fs.constants.W_OK); }
     fs.renameSync(staged, destination);
   });
@@ -133,7 +142,7 @@ function splitKhiopsVersionLine(dictionary: Buffer): { versionLine: Buffer | und
 
 /** Builds in a temporary directory, then replaces the destination only on success. */
 export async function createDictionary({
-  binary, source, destination, trace,
+  binary, source, destination, publication, trace,
 }: DictionaryCreationOptions): Promise<DictionaryCreationResult> {
   const problem = scenarioPathProblem(source, destination, os.tmpdir());
   if (problem) { return failure(problem); }
@@ -149,7 +158,7 @@ export async function createDictionary({
       const failed = runFailure(run, dictionary);
       if (failed) { return failed; }
       try {
-        await publish(dictionary, destination);
+        await publish(dictionary, destination, publication);
         return { ok: true };
       } catch (error) {
         return failure(`Unable to create dictionary ${destination}: ${errorText(error)}`, run.output);
@@ -165,7 +174,7 @@ export async function createDictionary({
  * If every run fails, the destination is left untouched.
  */
 export async function createDictionaries({
-  binary, sources, destination, trace, onSourceStarted,
+  binary, sources, destination, publication, trace, onSourceStarted,
 }: DictionaryBatchOptions): Promise<DictionaryBatchCreationResult> {
   if (!sources.length) {
     return { ok: false, reason: 'No data files were selected.', failures: [] };
@@ -182,7 +191,7 @@ export async function createDictionaries({
         let result: DictionaryCreationResult;
         onSourceStarted?.(item.source);
         try {
-          result = await createDictionary({ ...item, binary, destination: dictionary, trace });
+          result = await createDictionary({ ...item, binary, destination: dictionary, publication: 'exclusive', trace });
         } catch (error) {
           result = failure(`Unable to create dictionary from ${item.source}: ${errorText(error)}`);
         }
@@ -210,7 +219,7 @@ export async function createDictionaries({
         }
         const combined = path.join(directory, 'combined.kdic');
         fs.writeFileSync(combined, Buffer.concat(parts));
-        await publish(combined, destination);
+        await publish(combined, destination, publication);
         return { ok: true, failures };
       } catch (error) {
         return { ok: false, reason: `Unable to create dictionary ${destination}: ${errorText(error)}`, failures };

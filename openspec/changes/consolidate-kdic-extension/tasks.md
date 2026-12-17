@@ -62,9 +62,9 @@ The main sequence is 1 -> 2 -> 3 -> 4, then 5 and 6. Packages 7 and 8 are indepe
 
 ## 9. Check combined creation before publishing (requires 7 and 8)
 
-- [ ] 9.1 Teach creation mocks to distinguish generation from loading a dictionary. Use distinct generated names for normal batches. Reproduce duplicate names and an inconclusive final check; verify both preserve an existing destination and leave an absent one absent.
-- [ ] 9.2 Share command preparation, generation and reporting without publishing intermediate dictionaries. Check the combined temporary file with Khiops before the one final publication. Run `scripts/dictionary-creation-test.js` and `scripts/dictionary-command-test.js` for exact single-source output, selection order, one version header, partial success, total failure, cancellation and cleanup.
-- [ ] 9.3 With real Khiops and temporary sources, compare `Sales.csv` + `Sales.tsv` with `Sales.csv` + `Margin.tsv`. Only the latter publishes and reloads cleanly. Verify this also works with save-time validation off. Document partial source failure versus invalid assembly in both READMEs.
+- [x] 9.1 Teach creation mocks to distinguish generation from loading a dictionary. Use distinct generated names for normal batches. Reproduce duplicate names and an inconclusive final check; verify both preserve an existing destination and leave an absent one absent.
+- [x] 9.2 Share command preparation, generation and reporting without publishing intermediate dictionaries. Check the combined temporary file with Khiops before the one final publication. Run `scripts/dictionary-creation-test.js` and `scripts/dictionary-command-test.js` for exact single-source output, selection order, one version header, partial success, total failure, cancellation and cleanup.
+- [x] 9.3 With real Khiops and temporary sources, compare `Sales.csv` + `Sales.tsv` with `Sales.csv` + `Margin.tsv`. Only the latter publishes and reloads cleanly. Verify this also works with save-time validation off. Document partial source failure versus invalid assembly in both READMEs.
 
 ## 10. Review the architecture and remove obsolete paths
 
@@ -124,3 +124,5 @@ The main sequence is 1 -> 2 -> 3 -> 4, then 5 and 6. Packages 7 and 8 are indepe
 7: Both command paths previously overwrote and opened the competing file. Both now preserve the bytes and report the conflict. Real concurrent publication on macOS produced one complete winner and one EEXIST. Both dictionary suites passed. Windows and filesystems without hard links were not exercised.
 
 8: A missing executable formerly returned `accepts` in the corpus updater. Runner, native parser, corpus and version tests passed, including actual ENOENT and simulated setup failure. Source-only VS Code host passed with debug off, including preserved diagnostics, a successful save before warning dismissal, and stale failures after edits, disablement and path changes.
+
+9: Both duplicate and inconclusive batches previously created and replaced files. Both dictionary suites now pass. Khiops 11.0.3-a.0: `Sales.csv` + `Sales.tsv` rejected (Dictionary Sales already exists); `Sales.csv` + `Margin.tsv` published in order and reloaded with empty output. The initial host assertion saw the previous Show Output panel. Closing it and waiting for activation verified the same outcomes and editor opening with save validation off in a fresh host.

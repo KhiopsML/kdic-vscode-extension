@@ -6,27 +6,25 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import {
-  createDictionary, createDictionaries, dictionaryPathFor, scenarioPathProblem,
-  type DictionaryBatchCreationResult, type DictionaryBatchOptions, type DictionaryCreationResult, type Publication,
+  createDictionaries, dictionaryPathFor, scenarioPathProblem, type DictionaryCreationResult, type Publication,
 } from './dictionary-builder';
 import { findKhiopsBinary } from './khiops-runner';
 import { showErrorWithOutput, type KhiopsServices } from './khiops-services';
 
+/** Distinguish a free path from a path we cannot inspect. */
 function isMissing(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT';
 }
 
-/** The data file: the one the menu gives, else the active editor's, else the one the user picks. */
-async function sourceUri(uri?: vscode.Uri): Promise<vscode.Uri | undefined> {
-  if (uri) { return uri; }
-  if (vscode.window.activeTextEditor) { return vscode.window.activeTextEditor.document.uri; }
-  return (await vscode.window.showOpenDialog({ canSelectFiles: true, canSelectFolders: false, canSelectMany: false }))?.[0];
-}
-
-/** Keeps Explorer selection order and removes the primary URI if VS Code also supplied it separately. */
-function selectedSourceUris(uri?: vscode.Uri, selectedUris?: vscode.Uri[]): vscode.Uri[] {
-  const selected = selectedUris?.length ? [...selectedUris] : uri ? [uri] : [];
+/** Keep Explorer order; the palette uses the active file or a single-file picker. */
+async function selectedSourceUris(uri?: vscode.Uri, selectedUris: vscode.Uri[] = []): Promise<vscode.Uri[]> {
+  const selected = [...selectedUris];
   if (uri && !selected.some(source => source.toString() === uri.toString())) { selected.unshift(uri); }
+  if (!selected.length) {
+    const active = vscode.window.activeTextEditor;
+    if (active) { return [active.document.uri]; }
+    return await vscode.window.showOpenDialog({ canSelectFiles: true, canSelectFolders: false, canSelectMany: false }) ?? [];
+  }
   return [...new Map(selected.map(source => [source.toString(), source])).values()];
 }
 
@@ -83,88 +81,33 @@ async function confirmDestination(destination: string): Promise<Publication | un
   return choice === 'Replace' ? 'replace' : undefined;
 }
 
-/** Tells the user why the creation failed, with the first Khiops error, and logs the whole Khiops output. */
-async function reportFailure(
-  source: string, failure: Extract<DictionaryCreationResult, { ok: false }>, services: KhiopsServices,
-): Promise<void> {
-  services.output.appendLine(`[Khiops] Dictionary creation failed for ${source}:`);
-  services.output.appendLine(failure.output || failure.reason);
-
-  const [first, ...others] = failure.errors;
-  const detail = first === undefined ? failure.reason
-    : others.length ? `${first} (${others.length} more in the output)` : first;
-  await showErrorWithOutput(services, `Khiops could not create the dictionary: ${detail}`);
-}
-
-/** Reports every failed source after a batch and preserves the full output in the shared channel. */
-async function reportBatchFailures(
-  result: DictionaryBatchCreationResult, services: KhiopsServices,
-): Promise<void> {
-  for (const { source, failure } of result.failures) {
-    services.output.appendLine(`[Khiops] Dictionary creation failed for ${source}:`);
-    services.output.appendLine(failure.output || failure.reason);
+/** Show a single summary, keeping each source's full output and any assembly failure available. */
+async function reportFailures(result: DictionaryCreationResult, services: KhiopsServices): Promise<void> {
+  const details: string[] = [];
+  for (const { source, reason, output } of result.failures) {
+    services.output.appendLine(`[Khiops] Dictionary creation failed for ${source}: ${reason}`);
+    if (output) { services.output.appendLine(output); }
+    details.push(`${path.basename(source)}: ${reason}`);
   }
   if (!result.ok) {
-    services.output.appendLine(`[Khiops] Multi-file dictionary creation failed: ${result.reason}`);
+    services.output.appendLine(`[Khiops] Dictionary creation failed: ${result.reason}`);
+    if (result.output) { services.output.appendLine(result.output); }
+    details.unshift(result.reason);
   }
-
-  const details = result.failures.map(({ source, failure }) => {
-    const [first, ...others] = failure.errors;
-    return `${path.basename(source)}: ${first ?? failure.reason}${others.length ? ` (${others.length} more in the output)` : ''}`;
-  });
-  const reason = !result.ok ? `${result.reason}${details.length ? `; ${details.join('; ')}` : ''}` : details.join('; ');
-  await showErrorWithOutput(services, `Khiops could not create all selected dictionaries: ${reason}`);
+  const message = result.ok ? 'Some sources were skipped' : 'Khiops could not create the dictionary';
+  await showErrorWithOutput(services, `${message}: ${details.join('; ')}`);
 }
 
-/** The whole command, from the choice of the data file to the opening of the new dictionary. */
-async function createFromFile(uri: vscode.Uri | undefined, services: KhiopsServices): Promise<void> {
-  const source = await sourceUri(uri);
-  if (!source || !await isUsableSource(source)) { return; }
-
-  const destination = dictionaryPathFor(source.fsPath);
-  const pathProblem = scenarioPathProblem(source.fsPath, destination);
-  if (pathProblem) {
-    await vscode.window.showErrorMessage(pathProblem);
-    return;
-  }
-
-  const binary = await findBinary(source, services);
-  if (!binary) { return; }
-
-  const publication = await confirmDestination(destination);
-  if (!publication) { return; }
-
-  const result = await vscode.window.withProgress({
-    location: vscode.ProgressLocation.Notification,
-    title: `Creating dictionary from ${path.basename(source.fsPath)}`,
-    cancellable: false,
-  }, async () => {
-    await services.checkVersion(binary);
-    return createDictionary({
-      binary,
-      source: source.fsPath,
-      destination,
-      publication,
-      trace: services.trace,
-    });
-  });
-  if (!result.ok) {
-    await reportFailure(source.fsPath, result, services);
-    return;
-  }
-
-  const document = await vscode.workspace.openTextDocument(vscode.Uri.file(destination));
-  await vscode.window.showTextDocument(document);
-}
-
-/** Builds one combined dictionary from several selected files. */
-async function createFromMultipleFiles(sources: vscode.Uri[], services: KhiopsServices): Promise<void> {
+/** Confirm once before probing Khiops and only open a published result. */
+async function createFromSelection(sources: vscode.Uri[], services: KhiopsServices): Promise<void> {
+  if (!sources.length) { return; }
   for (const source of sources) {
     if (!await isUsableSource(source)) { return; }
   }
 
   const sourcePaths = sources.map(source => source.fsPath);
-  const destination = path.join(path.dirname(sourcePaths[0]), 'dictionary.kdic');
+  const batch = sources.length > 1;
+  const destination = batch ? path.join(path.dirname(sourcePaths[0]), 'dictionary.kdic') : dictionaryPathFor(sourcePaths[0]);
   const pathProblem = scenarioPathProblem(...sourcePaths, destination);
   if (pathProblem) {
     await vscode.window.showErrorMessage(pathProblem);
@@ -174,46 +117,30 @@ async function createFromMultipleFiles(sources: vscode.Uri[], services: KhiopsSe
   const binary = await findBinary(sources[0], services);
   if (!binary) { return; }
 
-  const batchSources: DictionaryBatchOptions['sources'] = sources.map(source => ({ source: source.fsPath }));
   const publication = await confirmDestination(destination);
   if (!publication) { return; }
 
   const result = await vscode.window.withProgress({
     location: vscode.ProgressLocation.Notification,
-    title: `Creating dictionary from ${sources.length} files`,
+    title: `Creating dictionary from ${batch ? `${sources.length} files` : path.basename(sourcePaths[0])}`,
     cancellable: false,
   }, async progress => {
     await services.checkVersion(binary);
     return createDictionaries({
       binary,
-      sources: batchSources,
+      sources: sourcePaths,
       destination,
       publication,
       trace: services.trace,
-      onSourceStarted: source => progress.report({ message: `Creating dictionary from ${path.basename(source)}` }),
+      onSourceStarted: batch ? source => progress.report({ message: `Creating dictionary from ${path.basename(source)}` }) : undefined,
     });
   });
 
-  if (result.failures.length) { await reportBatchFailures(result, services); }
-  if (!result.ok) {
-    if (!result.failures.length) { await reportBatchFailures(result, services); }
-    return;
-  }
+  if (!result.ok || result.failures.length) { await reportFailures(result, services); }
+  if (!result.ok) { return; }
 
   const document = await vscode.workspace.openTextDocument(vscode.Uri.file(destination));
   await vscode.window.showTextDocument(document);
-}
-
-/** Dispatches one source to the existing flow, or multiple Explorer selections to batch creation. */
-async function createFromSelection(
-  uri: vscode.Uri | undefined, selectedUris: vscode.Uri[] | undefined, services: KhiopsServices,
-): Promise<void> {
-  const sources = selectedSourceUris(uri, selectedUris);
-  if (sources.length > 1) {
-    await createFromMultipleFiles(sources, services);
-    return;
-  }
-  await createFromFile(sources[0], services);
 }
 
 /** Registers the user-initiated dictionary creation command. */
@@ -221,7 +148,7 @@ export function registerDictionaryCreation(context: vscode.ExtensionContext, ser
   context.subscriptions.push(vscode.commands.registerCommand(
     'kdic.createDictionaryFromFile', async (uri?: vscode.Uri, selectedUris?: vscode.Uri[]) => {
     try {
-      await createFromSelection(uri, selectedUris, services);
+      await createFromSelection(await selectedSourceUris(uri, selectedUris), services);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       services.output.appendLine(`[Khiops] Dictionary creation failed: ${message}`);

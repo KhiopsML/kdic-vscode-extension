@@ -71,6 +71,31 @@ fi
       assert.deepStrictEqual(vscode.languages.getDiagnostics(vscode.Uri.file(destination)), []);
     }
   };
+  /** The command checks even when save-time validation is off, using the same cached binary. */
+  const checkRealBatches = async binary => {
+    const { runKhiops } = require(path.join(extension.extensionPath, 'out', 'khiops-runner'));
+    const destination = path.join(directory, 'dictionary.kdic');
+    files.push(destination);
+    const [sales, duplicate, margin] = ['Sales.csv', 'Sales.tsv', 'Margin.tsv'].map(name => {
+      const source = path.join(directory, name);
+      files.push(source);
+      fs.writeFileSync(source, 'Item,Amount\na,12\nb,10\nc,19\n'.replaceAll(',', name.endsWith('.csv') ? ',' : '\t'));
+      return vscode.Uri.file(source);
+    });
+    const batch = second => vscode.commands.executeCommand('kdic.createDictionaryFromFile', sales, [sales, second]);
+    assert.strictEqual(vscode.workspace.getConfiguration('kdic').get('enableKhiopsValidation'), false);
+    await batch(duplicate);
+    assert.strictEqual(fs.existsSync(destination), false);
+    assert.match(errors.at(-1), /Dictionary Sales already exists/);
+    await batch(margin);
+    assert.strictEqual(errors.length, 1);
+    await waitFor(() => vscode.window.activeTextEditor?.document.uri.fsPath === destination,
+      'The checked combined dictionary did not open in the editor');
+    assert.match(fs.readFileSync(destination, 'utf8'), /Dictionary\s+Sales\b[\s\S]+Dictionary\s+Margin\b/);
+    const check = await runKhiops(binary, destination, () => {});
+    assert.strictEqual(check.verdict, 'accepts', check.output);
+    console.log('PASS real batch with save validation off: duplicate rejected; distinct names published and reloaded');
+  };
   let document;
   const save = async (invalid = false) => {
     const text = dictionary.replace('value;', invalid ? '1bad;' : 'value;') + `// ${++sequence}\n`;
@@ -177,6 +202,7 @@ fi
     const shown = captured.shown;
     dismissals[0]('Show Output');
     await waitFor(() => captured.shown === shown + 1, 'Show Output did not reveal the channel');
+    await vscode.commands.executeCommand('workbench.action.closePanel');
 
     const failed = mock('failed', undefined, 1);
     await concurrentOperations(failed);
@@ -234,6 +260,7 @@ fi
       assert.match(warnings[2], /11\.0\.2/);
       assert.deepStrictEqual(errors, []);
       console.log('PASS real Khiops: 11.0.3-a.0, reference 11.0.2, one advisory warning and two successful creations');
+      await checkRealBatches(binary);
     }
     await checkFailures(matching);
   } finally {

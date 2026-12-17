@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const {
-  buildCreationScenario, createDictionary, createDictionaries, dictionaryPathFor,
+  buildCreationScenario, createDictionaries, dictionaryPathFor,
 } = require('../out/dictionary-builder');
 
 for (const [source, expected] of [
@@ -50,22 +50,32 @@ async function testCreation() {
 const fs = require('fs');
 const path = require('path');
 const scenario = fs.readFileSync(process.argv[4], 'utf8');
+const mode = process.env.KDIC_TEST_MODE;
+if (scenario.includes('ClassManagement.OpenFile')) {
+  const file = /^ClassFileName (.+?) +\\/\\/ Dictionary file/m.exec(scenario)[1];
+  const checked = fs.readFileSync(file, 'utf8');
+  fs.appendFileSync(${JSON.stringify(marker)}, JSON.stringify({ checked }) + '\\n');
+  const names = checked.match(/^Dictionary \\w+/gm);
+  if (new Set(names).size !== names.length) console.log('error : duplicate dictionary name');
+  if (mode === 'inconclusive') { console.error('load failed'); process.exitCode = 2; }
+  return;
+}
 const source = scenario.split('\\n').find(line => line.startsWith('SourceDataTable.DatabaseSpec.Data.DatabaseName ')).slice('SourceDataTable.DatabaseSpec.Data.DatabaseName '.length);
 const detectsFormat = scenario.includes('SourceDataTable.DatabaseSpec.Data.DatabaseFormatDetector.DetectFileFormat');
 const failures = JSON.parse(process.env.KDIC_TEST_FAILURES || '[]');
 const detectionFailed = failures.includes(source);
 fs.appendFileSync(${JSON.stringify(marker)}, JSON.stringify({ source, detectsFormat }) + '\\n');
 const target = scenario.split('\\n').find(line => line.startsWith('ClassFileName ')).slice('ClassFileName '.length);
-const mode = process.env.KDIC_TEST_MODE;
-if (mode !== 'missing') fs.writeFileSync(target, '#Khiops 11.0.3-a.0\\nDictionary Mock { Categorical value; }; // ' + path.basename(source) + '\\n');
+const name = mode === 'duplicate' ? 'Same' : path.parse(source).name;
+if (mode !== 'missing') fs.writeFileSync(target, '#Khiops 11.0.3-a.0\\nDictionary ' + name + ' { Categorical value; }; // ' + path.basename(source) + '\\n');
 if (detectionFailed) console.log('Khiops.log\\terror : mock file-format detection failure');
 else if (mode === 'error0' || mode === 'error1') console.log('Khiops.log\\terror : mock error');
 if (mode === 'error1' || mode === 'exit1') process.exitCode = 1;
 `, { mode: 0o755 });
   process.env.TMPDIR = tmp;
 
-  const run = (src = source, dest = destination, publication = 'exclusive') => createDictionary({
-    binary, source: src, destination: dest, publication, trace: () => {},
+  const run = (src = source, dest = destination, publication = 'exclusive') => createDictionaries({
+    binary, sources: [src], destination: dest, publication, trace: () => {},
   });
   const assertClean = () => {
     assert.deepStrictEqual(fs.readdirSync(tmp), []);
@@ -77,8 +87,9 @@ if (mode === 'error1' || mode === 'exit1') process.exitCode = 1;
     process.env.KDIC_TEST_MODE = 'success';
     const success = await run();
     assert.strictEqual(success.ok, true, success.reason);
-    assert.match(fs.readFileSync(destination, 'utf8'), /Dictionary Mock/);
-    assert.match(fs.readFileSync(destination, 'utf8'), /^#Khiops 11\.0\.3-a\.0/m);
+    assert.strictEqual(fs.readFileSync(destination, 'utf8'),
+      '#Khiops 11.0.3-a.0\nDictionary source { Categorical value; }; // source.txt\n');
+    assert.strictEqual(runs().length, 1);
     assert.strictEqual(runs().at(-1).detectsFormat, true);
     assertClean();
 
@@ -89,7 +100,7 @@ if (mode === 'error1' || mode === 'exit1') process.exitCode = 1;
     const winner = writers[outcomes.findIndex(result => result.ok)];
     assert.match(outcomes.find(result => !result.ok).reason, /EEXIST/);
     assert.strictEqual(fs.readFileSync(race, 'utf8'),
-      `#Khiops 11.0.3-a.0\nDictionary Mock { Categorical value; }; // ${path.basename(winner)}\n`);
+      `#Khiops 11.0.3-a.0\nDictionary ${path.parse(winner).name} { Categorical value; }; // ${path.basename(winner)}\n`);
     assertClean();
 
     fs.writeFileSync(destination, 'protected');
@@ -106,7 +117,7 @@ if (mode === 'error1' || mode === 'exit1') process.exitCode = 1;
     process.env.KDIC_TEST_FAILURES = JSON.stringify([source]);
     const detectionFailure = await run();
     assert.strictEqual(detectionFailure.ok, false);
-    assert.deepStrictEqual(detectionFailure.errors, ['mock file-format detection failure']);
+    assert.strictEqual(detectionFailure.failures[0].reason, 'mock file-format detection failure');
     assert.strictEqual(fs.readFileSync(destination, 'utf8'), 'original');
     assert.strictEqual(runs().at(-1).detectsFormat, true);
     assertClean();
@@ -117,7 +128,7 @@ if (mode === 'error1' || mode === 'exit1') process.exitCode = 1;
       process.env.KDIC_TEST_MODE = mode;
       const result = await run();
       assert.strictEqual(result.ok, false, mode);
-      if (mode.startsWith('error')) { assert.deepStrictEqual(result.errors, ['mock error']); }
+      if (mode.startsWith('error')) { assert.strictEqual(result.failures[0].reason, 'mock error'); }
       assert.strictEqual(fs.readFileSync(destination, 'utf8'), 'original', mode);
       assertClean();
     }
@@ -132,33 +143,52 @@ if (mode === 'error1' || mode === 'exit1') process.exitCode = 1;
       assertClean();
     }
 
-    const sources = [
-      { source },
-      { source: secondSource },
-      { source: thirdSource },
-    ];
+    const sources = [source, secondSource, thirdSource];
     const combinedDestination = path.join(root, 'dictionary.kdic');
+    const invalid = [];
+    for (const mode of ['duplicate', 'inconclusive']) {
+      process.env.KDIC_TEST_MODE = mode;
+      for (const publication of ['exclusive', 'replace']) {
+        if (publication === 'replace') { fs.writeFileSync(combinedDestination, 'original'); }
+        const result = await createDictionaries({
+          binary, sources, destination: combinedDestination, publication, trace: () => {},
+        });
+        const contents = fs.existsSync(combinedDestination) ? fs.readFileSync(combinedDestination, 'utf8') : undefined;
+        invalid.push([mode, publication, result.ok, contents]);
+        if (contents !== undefined) { fs.unlinkSync(combinedDestination); }
+        assertClean();
+      }
+    }
+    assert.deepStrictEqual(invalid, [
+      ['duplicate', 'exclusive', false, undefined], ['duplicate', 'replace', false, 'original'],
+      ['inconclusive', 'exclusive', false, undefined], ['inconclusive', 'replace', false, 'original'],
+    ]);
     process.env.KDIC_TEST_MODE = 'success';
     process.env.KDIC_TEST_FAILURES = JSON.stringify([secondSource]);
     const beforeBatch = fs.readFileSync(marker, 'utf8').trim().split('\n').length;
-    const partial = await createDictionaries({ binary, sources, destination: combinedDestination, trace: () => {} });
+    const partial = await createDictionaries({
+      binary, sources, destination: combinedDestination, publication: 'exclusive', trace: () => {},
+    });
     assert.strictEqual(partial.ok, true);
     if (partial.ok) {
       assert.deepStrictEqual(partial.failures.map(item => item.source), [secondSource]);
-      assert.deepStrictEqual(partial.failures[0].failure.errors, ['mock file-format detection failure']);
+      assert.strictEqual(partial.failures[0].reason, 'mock file-format detection failure');
     }
     const batchRuns = runs().slice(beforeBatch);
-    assert.ok(batchRuns.every(item => item.detectsFormat));
+    assert.deepStrictEqual(batchRuns.slice(0, -1).map(item => item.detectsFormat), [true, true, true]);
     const combined = fs.readFileSync(combinedDestination, 'utf8');
+    assert.strictEqual(batchRuns.at(-1).checked, combined);
     assert.match(combined, /^#Khiops 11\.0\.3-a\.0\n/);
     assert.strictEqual((combined.match(/^#Khiops .+$/gm) ?? []).length, 1);
     assert.ok(combined.indexOf('source.txt') < combined.indexOf('third.txt'));
     assert.ok(!combined.includes('second.txt'));
     assertClean();
 
-    process.env.KDIC_TEST_FAILURES = JSON.stringify(sources.map(item => item.source));
+    process.env.KDIC_TEST_FAILURES = JSON.stringify(sources);
     const failedDestination = path.join(root, 'failed-dictionary.kdic');
-    const totalFailure = await createDictionaries({ binary, sources, destination: failedDestination, trace: () => {} });
+    const totalFailure = await createDictionaries({
+      binary, sources, destination: failedDestination, publication: 'exclusive', trace: () => {},
+    });
     assert.strictEqual(totalFailure.ok, false);
     if (!totalFailure.ok) { assert.strictEqual(totalFailure.failures.length, sources.length); }
     assert.strictEqual(fs.existsSync(failedDestination), false);
@@ -166,7 +196,7 @@ if (mode === 'error1' || mode === 'exit1') process.exitCode = 1;
 
     fs.writeFileSync(failedDestination, 'original');
     const existingDestinationFailure = await createDictionaries({
-      binary, sources, destination: failedDestination, trace: () => {},
+      binary, sources, destination: failedDestination, publication: 'replace', trace: () => {},
     });
     assert.strictEqual(existingDestinationFailure.ok, false);
     assert.strictEqual(fs.readFileSync(failedDestination, 'utf8'), 'original');

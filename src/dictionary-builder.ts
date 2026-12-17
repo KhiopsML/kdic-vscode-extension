@@ -7,57 +7,36 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { execKhiops, withTemporaryDirectory, type KhiopsProcessResult, type Trace } from './khiops-runner';
-import { khiopsErrorMessages } from './khiops-validation';
+import { execKhiops, runKhiops, withTemporaryDirectory, type Trace } from './khiops-runner';
+import { classifyKhiopsRun, type KhiopsCheck } from './khiops-validation';
 
 const CREATION_TIMEOUT_MS = 120_000;
 
 /** Replacement is possible only with the user's explicit authorization. */
 export type Publication = 'exclusive' | 'replace';
 
-/** How a creation ended. On failure, `reason` says why, and `errors` holds the errors Khiops printed. */
-export type DictionaryCreationResult =
-  | { ok: true }
-  | { ok: false; reason: string; output: string; errors: string[] };
-
-/** One source file to build as part of a batch. */
-export interface DictionaryBatchSource {
-  source: string;
-}
-
-/** Inputs for building one dictionary. */
-export interface DictionaryCreationOptions {
+/** One or more ordered sources, with one publication decision for the final destination. */
+interface DictionaryCreationOptions {
   binary: string;
-  source: string;
-  destination: string;
-  publication: Publication;
-  trace: Trace;
-}
-
-/** Options for a batch run, including a callback when each source starts. */
-export interface DictionaryBatchOptions {
-  binary: string;
-  sources: DictionaryBatchSource[];
+  sources: string[];
   destination: string;
   publication: Publication;
   trace: Trace;
   onSourceStarted?: (source: string) => void;
 }
 
-type DictionarySourceFailure = {
+interface DictionarySourceFailure {
   source: string;
-  failure: Extract<DictionaryCreationResult, { ok: false }>;
-};
-
-/** Result of building dictionaries for a batch; failures are retained even when other sources succeed. */
-export type DictionaryBatchCreationResult =
-  | { ok: true; failures: DictionarySourceFailure[] }
-  | { ok: false; reason: string; failures: DictionarySourceFailure[] };
-
-function failure(reason: string, output = '', errors: string[] = []): DictionaryCreationResult {
-  return { ok: false, reason, output, errors };
+  reason: string;
+  output?: string;
 }
 
+/** Publication success is separate from the failures of individual sources. */
+export type DictionaryCreationResult =
+  | { ok: true; failures: DictionarySourceFailure[] }
+  | { ok: false; reason: string; output?: string; failures: DictionarySourceFailure[] };
+
+/** Describe a filesystem or setup exception without hiding its cause. */
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -96,21 +75,31 @@ export function buildCreationScenario(source: string, destination: string): stri
   ].join('\n');
 }
 
-/**
- * Why a run did not produce a usable dictionary, or undefined when it did.
- * A process that did not start or was killed comes first, then the errors Khiops printed
- * (whatever the exit status), then a failing exit status, then a missing dictionary file.
- */
-function runFailure(run: KhiopsProcessResult, dictionary: string): DictionaryCreationResult | undefined {
-  const { output, error } = run;
-  const errors = khiopsErrorMessages(output);
-  if (error && (error.killed || typeof error.code !== 'number')) {
-    return failure(`Khiops could not complete: ${error.message}`, output, errors);
+/** Keep notifications short; the output channel has the other errors. */
+function failureReason(check: Exclude<KhiopsCheck, { verdict: 'accepts' }>): string {
+  if (check.verdict === 'unknown') { return check.reason; }
+  const [first, ...others] = check.errors;
+  return others.length ? `${first} (${others.length} more in the output)` : first;
+}
+
+/** Run independently per source, never treating a file left by a failing process as usable. */
+async function generate(
+  { binary, trace }: DictionaryCreationOptions, source: string, dictionary: string,
+): Promise<DictionarySourceFailure | undefined> {
+  trace(`[Khiops] Source: ${source}`);
+  try {
+    const scenario = buildCreationScenario(source, dictionary);
+    const check = classifyKhiopsRun(await execKhiops(binary, path.dirname(dictionary), scenario, CREATION_TIMEOUT_MS, trace));
+    if (check.verdict !== 'accepts') {
+      return { source, reason: failureReason(check), output: check.output };
+    }
+    if (!fs.existsSync(dictionary)) {
+      return { source, reason: 'Khiops did not produce a dictionary.', output: check.output };
+    }
+    return undefined;
+  } catch (error) {
+    return { source, reason: errorText(error) };
   }
-  if (errors.length) { return failure('Khiops reported errors.', output, errors); }
-  if (error) { return failure(`Khiops exited unsuccessfully: ${error.message}`, output); }
-  if (!fs.existsSync(dictionary)) { return failure('Khiops did not produce a dictionary.', output); }
-  return undefined;
 }
 
 /**
@@ -140,92 +129,61 @@ function splitKhiopsVersionLine(dictionary: Buffer): { versionLine: Buffer | und
   return { versionLine: dictionary.subarray(0, bodyStart), body: dictionary.subarray(bodyStart) };
 }
 
-/** Builds in a temporary directory, then replaces the destination only on success. */
-export async function createDictionary({
-  binary, source, destination, publication, trace,
-}: DictionaryCreationOptions): Promise<DictionaryCreationResult> {
-  const problem = scenarioPathProblem(source, destination, os.tmpdir());
-  if (problem) { return failure(problem); }
-
-  try {
-    return await withTemporaryDirectory(os.tmpdir(), 'kdic-create-', async directory => {
-      const dictionary = path.join(directory, 'dictionary.kdic');
-      trace(`[Khiops] Source: ${source}`);
-      trace(`[Khiops] Destination: ${destination}`);
-      const scenario = buildCreationScenario(source, dictionary);
-      const run = await execKhiops(binary, directory, scenario, CREATION_TIMEOUT_MS, trace);
-
-      const failed = runFailure(run, dictionary);
-      if (failed) { return failed; }
-      try {
-        await publish(dictionary, destination, publication);
-        return { ok: true };
-      } catch (error) {
-        return failure(`Unable to create dictionary ${destination}: ${errorText(error)}`, run.output);
-      }
-    });
-  } catch (error) {
-    return failure(`Unable to create dictionary ${destination}: ${errorText(error)}`);
+/** Join generated bytes in selection order, retaining only the first version line. */
+function assemble(dictionaries: string[], combined: string): void {
+  const parts: Buffer[] = [];
+  let versionLine: Buffer | undefined;
+  for (const dictionary of dictionaries) {
+    const separated = splitKhiopsVersionLine(fs.readFileSync(dictionary));
+    versionLine ??= separated.versionLine;
+    const previous = parts[parts.length - 1];
+    if (previous?.length && previous[previous.length - 1] !== 0x0a) { parts.push(Buffer.from('\n')); }
+    parts.push(separated.body);
   }
+  if (versionLine && parts.some(part => part.length)) {
+    if (versionLine[versionLine.length - 1] !== 0x0a) { versionLine = Buffer.concat([versionLine, Buffer.from('\n')]); }
+    parts.unshift(versionLine);
+  }
+  fs.writeFileSync(combined, Buffer.concat(parts));
 }
 
-/**
- * Builds each source independently and publishes a combined dictionary only if at least one succeeds.
- * If every run fails, the destination is left untouched.
- */
-export async function createDictionaries({
-  binary, sources, destination, publication, trace, onSourceStarted,
-}: DictionaryBatchOptions): Promise<DictionaryBatchCreationResult> {
-  if (!sources.length) {
-    return { ok: false, reason: 'No data files were selected.', failures: [] };
-  }
-  const problem = scenarioPathProblem(...sources.map(({ source }) => source), destination, os.tmpdir());
-  if (problem) { return { ok: false, reason: problem, failures: [] }; }
+/** A single source passes through unchanged. Every batch, even with one survivor, must reload cleanly. */
+export async function createDictionaries(options: DictionaryCreationOptions): Promise<DictionaryCreationResult> {
+  const { binary, sources, destination, publication, trace } = options;
+  const failures: DictionarySourceFailure[] = [];
+  if (!sources.length) { return { ok: false, reason: 'No data files were selected.', failures }; }
+  const problem = scenarioPathProblem(...sources, destination, os.tmpdir());
+  if (problem) { return { ok: false, reason: problem, failures }; }
 
+  trace(`[Khiops] Destination: ${destination}`);
   try {
     return await withTemporaryDirectory(os.tmpdir(), 'kdic-create-', async directory => {
       const dictionaries: string[] = [];
-      const failures: DictionarySourceFailure[] = [];
-      for (const [index, item] of sources.entries()) {
+      for (const [index, source] of sources.entries()) {
         const dictionary = path.join(directory, `dictionary-${index}.kdic`);
-        let result: DictionaryCreationResult;
-        onSourceStarted?.(item.source);
-        try {
-          result = await createDictionary({ ...item, binary, destination: dictionary, publication: 'exclusive', trace });
-        } catch (error) {
-          result = failure(`Unable to create dictionary from ${item.source}: ${errorText(error)}`);
-        }
-        if (result.ok) { dictionaries.push(dictionary); }
-        else { failures.push({ source: item.source, failure: result }); }
+        options.onSourceStarted?.(source);
+        const failure = await generate(options, source, dictionary);
+        if (failure) { failures.push(failure); }
+        else { dictionaries.push(dictionary); }
       }
-
       if (!dictionaries.length) {
         return { ok: false, reason: 'Khiops could not create a dictionary from any selected source.', failures };
       }
 
-      try {
-        const parts: Buffer[] = [];
-        let versionLine: Buffer | undefined;
-        for (const dictionary of dictionaries) {
-          const separated = splitKhiopsVersionLine(fs.readFileSync(dictionary));
-          versionLine ??= separated.versionLine;
-          const previous = parts[parts.length - 1];
-          if (previous?.length && previous[previous.length - 1] !== 0x0a) { parts.push(Buffer.from('\n')); }
-          parts.push(separated.body);
+      let result = dictionaries[0];
+      if (sources.length > 1) {
+        result = path.join(directory, 'combined.kdic');
+        assemble(dictionaries, result);
+        const check = await runKhiops(binary, result, trace);
+        if (check.verdict !== 'accepts') {
+          const reason = `Cannot load combined dictionary: ${failureReason(check)}`;
+          return { ok: false, reason, output: check.output, failures };
         }
-        if (versionLine && parts.some(part => part.length)) {
-          if (versionLine[versionLine.length - 1] !== 0x0a) { versionLine = Buffer.concat([versionLine, Buffer.from('\n')]); }
-          parts.unshift(versionLine);
-        }
-        const combined = path.join(directory, 'combined.kdic');
-        fs.writeFileSync(combined, Buffer.concat(parts));
-        await publish(combined, destination, publication);
-        return { ok: true, failures };
-      } catch (error) {
-        return { ok: false, reason: `Unable to create dictionary ${destination}: ${errorText(error)}`, failures };
       }
+      await publish(result, destination, publication);
+      return { ok: true, failures };
     });
   } catch (error) {
-    return { ok: false, reason: `Unable to create dictionary ${destination}: ${errorText(error)}`, failures: [] };
+    return { ok: false, reason: `Unable to create dictionary ${destination}: ${errorText(error)}`, failures };
   }
 }

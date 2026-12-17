@@ -16,6 +16,11 @@ Install Khiops, then choose **Create Khiops Dictionary from Data** from the Expl
 
 The source must be a local file on the extension host, not a `.kdic`. For one file, Khiops creates a `.kdic` beside it, replacing its final extension. For several files selected in the Explorer, the extension combines the dictionaries generated successfully into `dictionary.kdic` in the folder of the first selected file. It asks before replacing an existing destination. If format detection fails, that source is reported as failed without a manual fallback, and its full Khiops output is available in the **Khiops** output channel. Other sources are still processed; if all fail, no output is written and an existing destination is preserved. Paths containing line breaks cannot be used.
 
+For multiple sources, Khiops checks the combined file in selection order before publication, even
+with save-time validation disabled. A failed source can be skipped, but an invalid assembly cannot:
+if names conflict (for example `Sales.csv` and `Sales.tsv`) or the check cannot finish, the command
+does not create, replace or open the destination. See **Khiops** output for the details.
+
 If another writer creates the destination during generation, the command reports the conflict and
 neither replaces nor opens that file. Exclusive creation requires a filesystem supporting hard links;
 the command reports a failure rather than falling back to an overwrite.
@@ -244,7 +249,7 @@ For a source-only host run without packaging, compile first, create a fresh `tes
 
 The host suite covers diagnostics and dictionary creation (a POSIX mock executable, with prompts mocked but real command registration, file writes and editor opening).
 
-It also tests version warnings and the shared probe cache. On macOS, set `KDIC_VSCODE_REAL_KHIOPS` to the installed executable when running the host suite to also verify the measured runtime (currently `11.0.3-a.0`) with two real dictionary creations.
+It also tests version warnings and the shared probe cache. On macOS, set `KDIC_VSCODE_REAL_KHIOPS` to the installed executable to verify the measured runtime (currently `11.0.3-a.0`), single-source creation, duplicate batch rejection and successful combined reload.
 
 To also check the extension on a directory of real dictionaries (for example the `LearningTest` corpus), set `KDIC_VSCODE_CORPUS` to it in the environment of the second command. Each `.kdic` file is opened, never saved, and the diagnostics VS Code shows must be those of the built-in validator; the real Khiops binary is then run on a few fixtures to check that its errors land on the right lines. It takes about ten minutes for 3,300 files. Rebuild and reinstall the packaged extension first: the test runs the installed copy, not the sources.
 

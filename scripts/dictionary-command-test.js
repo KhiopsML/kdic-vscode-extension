@@ -89,11 +89,19 @@ if (!fs.existsSync(${JSON.stringify(checked)})) {
 }
 const scenario = fs.readFileSync(process.argv[4], 'utf8');
 fs.appendFileSync(${JSON.stringify(marker)}, JSON.stringify(scenario) + '\\n');
+if (scenario.includes('ClassManagement.OpenFile')) {
+  if (process.env.KDIC_COMMAND_MODE === 'inconclusive') { console.error('check interrupted'); process.exitCode = 1; }
+  if (process.env.KDIC_COMMAND_MODE === 'duplicate') console.log('error : duplicate dictionary name');
+  return;
+}
 const source = scenario.split('\\n').find(line => line.startsWith('SourceDataTable.DatabaseSpec.Data.DatabaseName ')).slice('SourceDataTable.DatabaseSpec.Data.DatabaseName '.length);
 const failures = JSON.parse(process.env.KDIC_COMMAND_FAILURES || '[]');
 const target = scenario.split('\\n').find(line => line.startsWith('ClassFileName ')).slice('ClassFileName '.length);
 if (process.env.KDIC_COMMAND_MODE === 'error' || failures.includes(source)) console.log('Khiops.log\\terror : mock creation error');
-else fs.writeFileSync(target, '#Khiops 11.0.3-a.0\\n// ' + path.basename(source) + '\\nDictionary Mock { Categorical value; };\\n');
+else {
+  const name = process.env.KDIC_COMMAND_MODE === 'duplicate' ? 'Same' : path.parse(source).name;
+  fs.writeFileSync(target, '#Khiops 11.0.3-a.0\\n// ' + path.basename(source) + '\\nDictionary ' + name + ' { Categorical value; };\\n');
+}
 `, { mode: 0o755 });
 
   const originalLoad = Module._load;
@@ -187,10 +195,11 @@ else fs.writeFileSync(target, '#Khiops 11.0.3-a.0\\n// ' + path.basename(source)
     runs = count();
     const checksBeforeBatch = versionChecks;
     await run(uri(one), [uri(one), uri(multiSource)]);
-    assert.strictEqual(count(), runs + 2);
+    assert.strictEqual(count(), runs + 3);
     assert.strictEqual(versionChecks, checksBeforeBatch + 1);
     assert.strictEqual(shown.fsPath, path.join(root, 'dictionary.kdic'));
-    const batchScenarios = scenarios().slice(-2);
+    const batchScenarios = scenarios().slice(-3);
+    assert.match(batchScenarios[2], /ClassManagement\.OpenFile/);
     assert.match(batchScenarios[0], /DatabaseName .*one\.txt/);
     assert.ok(batchScenarios[0].includes(formatDetectionAction));
     assert.match(batchScenarios[1], /DatabaseName .*part\.csv/);
@@ -209,7 +218,8 @@ else fs.writeFileSync(target, '#Khiops 11.0.3-a.0\\n// ' + path.basename(source)
     const confirmationsBeforePartial = confirmationCalls;
     const opensBeforePartial = openCalls;
     await run(uri(one), [uri(one), uri(multiSource)]);
-    assert.strictEqual(count(), runs + 2);
+    assert.strictEqual(count(), runs + 3);
+    assert.match(scenario(), /ClassManagement\.OpenFile/);
     assert.strictEqual(confirmationCalls, confirmationsBeforePartial + 1);
     assert.strictEqual(openCalls, opensBeforePartial + 1);
     assert.ok(errors.length > errorCount);
@@ -239,10 +249,21 @@ else fs.writeFileSync(target, '#Khiops 11.0.3-a.0\\n// ' + path.basename(source)
     const confirmationsBeforeBatch = confirmationCalls;
     const checksBeforeFinalBatch = versionChecks;
     await run(uri(one), [uri(one), uri(multiSource)]);
-    assert.strictEqual(count(), runs + 2, 'Automatic detection blocked a valid batch');
+    assert.strictEqual(count(), runs + 3, 'Automatic detection blocked a valid batch');
     assert.strictEqual(confirmationCalls, confirmationsBeforeBatch + 1);
     assert.strictEqual(versionChecks, checksBeforeFinalBatch + 1);
 
+    for (const [failure, detail] of [['duplicate', 'duplicate dictionary name'], ['inconclusive', 'check interrupted']]) {
+      mode = failure;
+      const before = openCalls;
+      const original = fs.readFileSync(shown.fsPath);
+      await run(uri(one), [uri(one), uri(two)]);
+      assert.strictEqual(openCalls, before);
+      assert.deepStrictEqual(fs.readFileSync(shown.fsPath), original);
+      assert.match(errors.at(-1), /combined dictionary/i);
+      assert.ok(output.some(line => line.includes(detail)));
+    }
+    mode = 'success';
     confirmation = undefined;
     const beforeCancel = versionChecks;
     const saved = fs.readFileSync(shown.fsPath);

@@ -2,7 +2,8 @@
 'use strict';
 
 const assert = require('assert');
-const { operandVariablesAt } = require('../out/operand-completion');
+const { operandVariables } = require('../out/operand-completion');
+const { partialOperand } = require('../out/completion-context');
 const { scanDocument } = require('../out/validation/scan-document');
 const { operandSiteAt } = require('../out/validation/operand-site');
 const { DERIVATION_RULES } = require('../out/derivation-rules');
@@ -47,7 +48,9 @@ Dictionary Item
 function at(text) {
   const offset = text.indexOf('|');
   assert.ok(offset >= 0, 'no cursor in the text');
-  const found = operandVariablesAt(text.slice(0, offset) + text.slice(offset + 1), offset, rules);
+  const scan = scanDocument(text.replace('|', ''));
+  const typed = partialOperand(text.slice(0, offset));
+  const found = operandVariables(operandSiteAt(scan, rules, offset - typed.length, typed.dots));
   return found && {
     names: found.variables.map(variable => variable.nameText),
     blocks: found.blocks.map(block => block.nameText),

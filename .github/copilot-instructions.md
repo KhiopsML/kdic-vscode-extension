@@ -49,11 +49,11 @@ the smoke-test CLI load directly from `out/`.
 | `src/date-time-formats.ts` | `formatsOf()`, `isValidFormat()`: the date, time, timestamp and timestamp-tz formats Khiops documents |
 | `src/language-data.ts` | `KEYWORDS`, `NATIVE_TYPES`, `ADVANCED_TYPES`, `METADATA_KEYS`, `MISSING_VALUE` (completion, hover) |
 | `src/rule-maps.ts` | `buildRuleMaps()`, and `RULE_MAPS` of the built-in rules: parameter-type, return-type, operand-scope and output (`:` target names) maps |
-| `src/kdic-syntax.ts` | `KDIC_TYPES`, `FORMAT_METADATA_KEYS`, identifier encoding, metadata patterns and completion masking helpers |
+| `src/kdic-syntax.ts` | `KDIC_TYPES`, `FORMAT_METADATA_KEYS`, identifier and string encoding helpers |
 | `src/kdic-lexer.ts` | `tokenizeKdic()`: tokens with offsets, comments and quote state |
 | `src/kdic-formatter.ts` | `formatKdic()`: lossless KDIC whitespace formatting (no `vscode`) |
-| `src/completion-context.ts` | Cursor context for completion (comment? derivation? inside a dictionary? on a metadata key? which type does the open rule call expect? the operand being typed and its leading dots) |
-| `src/operand-completion.ts` | `operandVariablesAt()`: the variables and variable blocks an operand can name, from the text and an offset (no `vscode`). Scans the whole text, so `language-features.ts` skips it above `MAX_ANALYZED_CHARS` |
+| `src/completion-context.ts` | Line-local triggers, partial words and leading dots; no whole-document scan above `MAX_ANALYZED_CHARS` |
+| `src/operand-completion.ts` | Key variables and the names an input or output site can use, from the request's shared analysis |
 | `src/validator.ts` | `validate(document, rules, cursorLine?)`: runs the checks listed at its top, returns `KdicDiagnostic[]` |
 | `src/validation/*.ts` | The individual checks (below) |
 | `src/khiops-runner.ts` | Finds the Khiops binary, runs it (`execKhiopsProcess`, batch scenarios in a temporary directory) and runs it on a dictionary file |

@@ -83,6 +83,23 @@ async function testPlainFile(directory) {
   console.log('PASS plain file: diagnostics, completion, hover, edits, save and external changes');
 }
 
+/** The registered provider offers target names rather than inputs or rules after the output separator. */
+async function testOutputCompletion(directory) {
+  const fixture = path.join(directory, 'outputs.kdic');
+  const prefix = 'Dictionary D {\n Numerical source;\n Entity(Result) x = BuildEntity(source, source : ';
+  fs.writeFileSync(fixture, prefix + 'first, second);\n};\nDictionary Result { Numerical first; Numerical second; };');
+  const document = await open(fixture);
+  for (const offset of [prefix.length, prefix.length + 'first, '.length]) {
+    const result = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider',
+      document.uri, document.positionAt(offset));
+    const items = result.items.filter(item => item.kind === vscode.CompletionItemKind.Variable);
+    assert.deepStrictEqual(items.map(item => item.label).sort(), ['first', 'second']);
+    assert.ok(!result.items.some(item => ['Sum', 'source', '#Missing'].includes(item.label)));
+  }
+  await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+  console.log('PASS instance-building output completion');
+}
+
 // ─────────────────────────── A file with an isolated carriage return ───────────────────────────
 
 async function testIsolatedCarriageReturn(directory) {
@@ -335,6 +352,7 @@ exports.run = async function run() {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'kdic-host-fixtures-'));
   try {
     await testPlainFile(directory);
+    await testOutputCompletion(directory);
     await testIsolatedCarriageReturn(directory);
     await testNativeValidation(directory);
     await testDictionaryCreation(directory, extension);

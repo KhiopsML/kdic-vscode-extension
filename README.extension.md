@@ -106,6 +106,11 @@ VS Code turns every carriage return of a file into a line break in the editor, w
 
 Use `Ctrl+Space` or `Cmd+Space` to request completions. Hover over a keyword, type, or derivation rule to see its documentation.
 
+Completion omits variables, blocks and nested rules with known incompatible types. An `any` input
+does not filter by type. After `:` or an output comma in an instance-building call, only variables
+of the target dictionary or mapped relation are offered. Ambiguous targets give no suggestions.
+Dictionary names in `Table(` and `Entity(` are quoted and escaped as needed.
+
 ## Troubleshooting
 
 ### Native diagnostics do not appear

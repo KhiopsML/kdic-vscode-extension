@@ -8,7 +8,6 @@ const path = require('path');
 
 const validator = require(path.join(__dirname, '..', 'out', 'validator.js'));
 const { buildRuleMaps } = require(path.join(__dirname, '..', 'out', 'rule-maps.js'));
-const { stripLineComments } = require(path.join(__dirname, '..', 'out', 'kdic-syntax.js'));
 const { tokenizeKdic } = require(path.join(__dirname, '..', 'out', 'kdic-lexer.js'));
 const { parseCall } = require(path.join(__dirname, '..', 'out', 'validation', 'call-tree.js'));
 const { scanDocument } = require('../out/validation/scan-document');
@@ -63,14 +62,6 @@ function assertDiagnostic(name, text, messagePart) {
   );
 }
 
-function testCommentHelpers() {
-  const source = 'Categorical value = Concat("//", "text"); // comment';
-  assert.strictEqual(
-    stripLineComments(source),
-    'Categorical value = Concat("//", "text");           ',
-  );
-}
-
 /** Source offsets refer to the same text even when comments are omitted from the parser's indices. */
 function testSharedScan() {
   const text = 'Dictionary D\r\n{\r\n // skip\r\n Numerical `a``//b`; // skip\r\n <Label="a""//b">\r\n <Bad=>\r\n};';
@@ -103,8 +94,6 @@ function testLexicalTokens() {
   for (const token of tokens) {
     assert.strictEqual(source.slice(token.start, token.end), token.text);
   }
-  assert.strictEqual(stripLineComments(source).length, source.length);
-  assert.ok(stripLineComments(source).includes('`a``//b` "x""//y"'));
   assert.deepStrictEqual(tokenizeKdic('#Khiops (header)\n#Missing').map(token => token.kind), ['comment', 'missing']);
 
   const controlCharacters = '"a\r<//b>" `a\r//b`';
@@ -112,7 +101,6 @@ function testLexicalTokens() {
     ['string', '"a\r<//b>"', true],
     ['quotedIdentifier', '`a\r//b`', true],
   ]);
-  assert.strictEqual(stripLineComments(controlCharacters), controlCharacters);
   assert.deepStrictEqual(tokenizeKdic('// comment\r )\nDictionary').map(token => token.kind), ['comment', 'identifier']);
 }
 
@@ -1302,7 +1290,6 @@ function testStatementStart() {
 }
 
 function run() {
-  testCommentHelpers();
   testLexicalTokens();
   testSharedScan();
   testTextDocument();

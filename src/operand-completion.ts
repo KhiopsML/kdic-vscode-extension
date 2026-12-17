@@ -1,15 +1,14 @@
 /**
  * The variables that can be proposed for a dictionary key or an operand in a rule call.
  *
- * Free of any VS Code dependency: functions take the text of the document and an offset.
+ * Both queries reuse the request's analysis. Neither reads the editor.
  */
-import { partialOperand } from './completion-context';
 import { isNameToken, tokenName } from './kdic-lexer';
-import type { RuleMaps } from './rule-maps';
-import { operandSiteAt } from './validation/operand-site';
-import { scanDocument } from './validation/scan-document';
+import type { OperandSite } from './validation/operand-site';
+import type { ScannedDocument } from './validation/scan-document';
 import type { BlockTail, Declaration } from './validation/structure';
 
+/** Names available to the provider before compatible-type filtering. */
 export interface OperandVariables {
   /** The variables that the operand can name, in the order of their declaration. */
   variables: Declaration[];
@@ -25,8 +24,7 @@ export interface OperandVariables {
  * The native categorical variables for a dictionary key at `offset`, or undefined outside a key list.
  * The header may be incomplete while being edited, so its tokens are checked independently of its validity.
  */
-export function keyVariablesAt(text: string, offset: number): OperandVariables | undefined {
-  const { tokens, structure } = scanDocument(text);
+export function keyVariablesAt({ tokens, structure }: ScannedDocument, offset: number): OperandVariables | undefined {
   const dictionary = structure.dictionaries.find(candidate =>
     candidate.header.keyword && candidate.header.name
     && candidate.header.name.end <= offset && offset <= tokens[candidate.openIndex].start);
@@ -56,15 +54,8 @@ export function keyVariablesAt(text: string, offset: number): OperandVariables |
   };
 }
 
-/**
- * The variables for the operand at `offset`, which is where the name typed so far ends: those of the
- * dictionary the rule resolves it in, as the validator does. Undefined when the position does not start
- * an operand of a call in a derivation, or its scope is not known, as for a rule that is not registered.
- * The whole text is read: callers keep it to a size where that is quick.
- */
-export function operandVariablesAt(text: string, offset: number, rules: RuleMaps): OperandVariables | undefined {
-  const partial = partialOperand(text.slice(Math.max(0, offset - 400), offset));
-  const site = operandSiteAt(scanDocument(text), rules, offset - partial.length, partial.dots);
+/** Output positions name target variables only. An unknown scope does not erase the site's expected type. */
+export function operandVariables(site: OperandSite | undefined): OperandVariables | undefined {
   if (!site?.scope) { return undefined; }
   return {
     variables: [...site.scope.variables.values()].filter(declaration => declaration !== site.defined),

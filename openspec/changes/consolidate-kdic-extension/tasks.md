@@ -36,10 +36,10 @@ The main sequence is 1 -> 2 -> 3 -> 4, then 5 and 6. Packages 7 and 8 are indepe
 
 ## 5. Make completion a client of the language engine
 
-- [ ] 5.1 Reproduce missing outputs through the registered provider in `scripts/completion-test.js`, not just its helper. For `BuildEntity` after `:` and a subsequent comma, assert the actual target labels and absence of source variables, blocks, rules and `#Missing`. Cover a mapped `BuildGraph` relation and an ambiguous target.
-- [ ] 5.2 Replace the independent call scan and type gate with shared cursor context. Keep partial words, insertion ranges and suggestion rendering local. Verify a known type with unresolved scope, untyped inputs, exhausted signatures, nested dots, `#Missing`, comments and open backquotes through the provider.
-- [ ] 5.3 Encode inserted relation names. Verify `Table(` and `Entity(` exclude phantom names, handle spaces and escaped backquotes, and retain key completion in incomplete headers. Remove redundant lexical scans without losing the line-only fallback above 1,000,000 characters.
-- [ ] 5.4 Run the completion-context, operand-completion and provider suites, and compare with 1.3 on both sides of the cutoff. Add a host check for target completion and align both READMEs with the tested type filtering and output behavior.
+- [x] 5.1 Reproduce missing outputs through the registered provider in `scripts/completion-test.js`, not just its helper. For `BuildEntity` after `:` and a subsequent comma, assert the actual target labels and absence of source variables, blocks, rules and `#Missing`. Cover a mapped `BuildGraph` relation and an ambiguous target.
+- [x] 5.2 Replace the independent call scan and type gate with shared cursor context. Keep partial words, insertion ranges and suggestion rendering local. Verify a known type with unresolved scope, untyped inputs, exhausted signatures, nested dots, `#Missing`, comments and open backquotes through the provider.
+- [x] 5.3 Encode inserted relation names. Verify `Table(` and `Entity(` exclude phantom names, handle spaces and escaped backquotes, and retain key completion in incomplete headers. Remove redundant lexical scans without losing the line-only fallback above 1,000,000 characters.
+- [x] 5.4 Run the completion-context, operand-completion and provider suites, and compare with 1.3 on both sides of the cutoff. Add a host check for target completion and align both READMEs with the tested type filtering and output behavior.
 
 ## 6. Format from syntax, independently of semantic validation
 
@@ -116,3 +116,5 @@ The main sequence is 1 -> 2 -> 3 -> 4, then 5 and 6. Packages 7 and 8 are indepe
 4.3: Removed only the three approved undeclared-operand warnings produced by scanning `=` inside rejected `TargetVariable` and `Continuous` statements. Direct native checks exited 0 but rejected WrongDicLarge (line 36, missing `;` and syntax error) and ComplexDataErrors (line 1, syntax error outside a dictionary). No errors or verdicts changed. Validator, operand and updated exact comparison passed (65/3,376).
 
 4.4: Simulated uses across Sum / CopyBlock / Sum plus one excess message gave zero-based lines 2,4,2,2 before and 2,3,4,2 after. Real Khiops exited 0 and reported `Variable ghost not found`, `Sparse variable block ghost not found`, `Variable ghost not found` in that order, each in dictionary D, plus integrity errors. Both forms tested. 100 repeated messages over 100 Sum declarations: 24.950 to 0.514 ms (same warmup and median protocol).
+
+5: Registered BuildEntity initially returned 314 rules instead of three target variables. All suites pass after migration. Same four completion inputs as 1.3: 0.207 / 14.721 / 14.088 / 0.039 ms. The host check was added for the integrated run.

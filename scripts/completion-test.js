@@ -229,6 +229,31 @@ const tests = [
     assert.strictEqual(byName.age.detail, 'Numerical');
     assert.ok(variables.every(item => item.documentation.value === 'Variable of this dictionary.'));
   }],
+  ['instance-building outputs offer only target variables', () => {
+    assert.ok(completionTriggers.includes(':'));
+    const before = 'Dictionary Main {\n Numerical source;\n';
+    const target = '\nDictionary Result { Numerical number; Categorical label; { Numerical m; <VarKey=1> } B; };';
+    for (const prefix of ['Entity(Result) x = BuildEntity(source, source : ', 'Entity(Result) x = BuildEntity(source, source : number, ']) {
+      const items = completionItems(prefix, before, '); };' + target);
+      assert.strictEqual(items.length, 3, `expected only target variables, got ${items.length}`);
+      assert.deepStrictEqual(items.map(item => item.label), ['number', 'label', 'm']);
+      assert.ok(items.every(item => item.kind === 6));
+      assert.strictEqual(completions(prefix, before, '); };' + target + target).length, 0);
+    }
+    const prefix = 'Entity(Graph) x = BuildGraph(nodes, id, edges, first, last : Nodes, ';
+    assert.deepStrictEqual(completions(prefix, before,
+      '); };\nDictionary Graph { Table(Node) Nodes; };\nDictionary Node { Entity(Data) row; Categorical id; };'),
+    ['row', 'id']);
+  }],
+  ['expected type, variadic any and exhausted input are independent of scope', () => {
+    const unresolved = completions('Numerical x = TableMean(unknown, ', VARIABLES.before, VARIABLES.after);
+    assert.ok(unresolved.includes('Sum') && unresolved.includes('#Missing'));
+    assert.ok(!unresolved.includes('age') && !unresolved.includes('amount') && !unresolved.includes('Concat'));
+    const any = completions('Entity(Other) x = BuildEntity(age, ', VARIABLES.before, VARIABLES.after);
+    assert.ok(any.includes('age') && any.includes('id') && any.includes('Concat') && any.includes('Sum'));
+    assert.deepStrictEqual(completions('Numerical x = EQ(age, 1, ', VARIABLES.before, VARIABLES.after), []);
+    assert.deepStrictEqual(completions('Numerical x = Sum(age, // ', VARIABLES.before, VARIABLES.after), []);
+  }],
   ['relation operands use their declared type', () => {
     const before = `${VARIABLES.before}  Table(Other) rows;\n`;
     const table = completionItems('Numerical x = TableCount(', before, VARIABLES.after).filter(item => item.kind === 6);
@@ -386,9 +411,21 @@ Dictionary Other { Categorical other; };`;
     const before = '// Dictionary Hidden\nDictionary First (id,\n{\n Categorical id;\n'
       + ' Categorical `Dictionary Fake`; <Label="Dictionary Missing">\n Categorical s = CopyC("Dictionary String");\n';
     for (const prefix of ['Table(', 'Entity( ']) {
-      assert.deepStrictEqual(completions(prefix, before, 'First) t;\n};\nDictionary `A`` B` {};\nDictionary First {};'),
-        ['First', 'A` B']);
+      const items = completionItems(prefix, before,
+        'First) t;\n};\nDictionary `A`` B` {};\nDictionary First {};\nDictionary `Order Lines` {};');
+      assert.deepStrictEqual(items.map(item => [item.label, item.insertText]),
+        [['First', 'First'], ['A` B', '`A`` B`'], ['Order Lines', '`Order Lines`']]);
     }
+  }],
+  ['line-only completion never requests the document text above the cutoff', () => {
+    const line = 'Numerical result = Sum(';
+    const document = {
+      lineCount: 2, lineAt: () => ({ text: line }), offsetAt: () => 1000001,
+      getText: () => assert.fail('unexpected whole-document analysis'),
+    };
+    const items = completionProvider.provideCompletionItems(document, new Position(1, line.length));
+    assert.ok(items.some(item => item.label === 'Sum'));
+    assert.ok(!items.some(item => item.label === '#Missing' || item.kind === 6));
   }],
   ['instance-building rules have completion and hover documentation', () => {
     const items = new Map(completionItems('Categorical x = ').map(item => [item.label, item]));

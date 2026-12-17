@@ -48,8 +48,11 @@ Context-aware completions:
 | After `<` (metadata key)    | `DateFormat`, `TimeFormat`, `TimestampFormat`, `TimestampTZFormat` — the key of the line's type first |
 | Numerical operand of a rule | `#Missing`, when the cursor follows `(` or `,` and the rule expects a `Numerical` there |
 | Operand of a rule           | Compatible variables and variable blocks of the dictionary the operand is resolved in (the secondary table for aggregations, `TableSelection`, `GetValue*`, …); each `.` goes one scope up. Nested rules with incompatible known return types are omitted |
+| Output after `:` or a following comma | Only variables of the target dictionary or mapped relation. An unresolved or ambiguous target gives no suggestions |
 
-Documents over 1,000,000 characters are completed from the line only.
+Known incompatible inputs are omitted, not ranked lower. An `any` input does not filter by type.
+Relation names are inserted with backquotes and escaped when needed. Documents over 1,000,000
+characters are completed from the line only.
 
 **Covered rule categories**: Numerical/Categorical comparisons, Logical operators, Data conversion, Math, String, Date/Time/Timestamp/TimestampTZ, Table aggregation, Table management, Vector, Hash Map, Data preparation, Predictor (Classifier/Regressor), Interpretation, Reinforcement, Coclustering, Sparse blocks (CopyBlock, GetBlock), Text sparse (TextWords, TextNgrams, TextTokens, …), Preparation sparse (DataGridBlock, DataGridStatsBlock, DataGridCellBlock), Table partition (Partition, TablePartition, TablePartitionCount, …), Table block (TableBlockMean, TableBlockEntropy, …), Instance building (BuildEntity, BuildTableView, BuildGraph, …; next Khiops release only).
 

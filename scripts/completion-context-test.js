@@ -2,9 +2,9 @@
 'use strict';
 
 const assert = require('assert');
-const {
-  analyzeCompletionPrefix, declaredTypeOnLine, expectedOperandType, hashWordBeforeCursor, isInMetadataKey, partialOperand,
-} = require('../out/completion-context');
+const { analyzeCompletionPrefix, partialOperand } = require('../out/completion-context');
+const { scanDocument } = require('../out/validation/scan-document');
+const { operandSiteAt } = require('../out/validation/operand-site');
 const { DERIVATION_RULES } = require('../out/derivation-rules');
 const { RULE_MAPS } = require('../out/rule-maps');
 
@@ -28,7 +28,8 @@ const cases = [
 ];
 
 for (const [prefix, inComment, inDerivation] of cases) {
-  assert.deepStrictEqual(analyzeCompletionPrefix(prefix), { inComment, inDerivation }, prefix);
+  const result = analyzeCompletionPrefix(prefix);
+  assert.deepStrictEqual([result.inComment, result.inDerivation], [inComment, inDerivation], prefix);
 }
 
 const metadataKeyCases = [
@@ -47,7 +48,7 @@ const metadataKeyCases = [
   ['Date d ;', false],
 ];
 for (const [prefix, expected] of metadataKeyCases) {
-  assert.strictEqual(isInMetadataKey(prefix), expected, `isInMetadataKey(${JSON.stringify(prefix)})`);
+  assert.strictEqual(analyzeCompletionPrefix(prefix).metadataKey, expected, prefix);
 }
 
 const declaredTypeCases = [
@@ -61,7 +62,7 @@ const declaredTypeCases = [
   ['Unused', undefined],
 ];
 for (const [prefix, expected] of declaredTypeCases) {
-  assert.strictEqual(declaredTypeOnLine(prefix), expected, `declaredTypeOnLine(${JSON.stringify(prefix)})`);
+  assert.strictEqual(analyzeCompletionPrefix(prefix).declaredType, expected, prefix);
 }
 
 const hashWordCases = [
@@ -75,7 +76,7 @@ const hashWordCases = [
   ['Numerical x ; // #Mis', undefined],
 ];
 for (const [prefix, expected] of hashWordCases) {
-  assert.strictEqual(hashWordBeforeCursor(prefix), expected, `hashWordBeforeCursor(${JSON.stringify(prefix)})`);
+  assert.strictEqual(analyzeCompletionPrefix(prefix).hashWord, expected, prefix);
 }
 
 const partialCases = [
@@ -112,6 +113,14 @@ const paramTypes = new Map([
   ['Deploy', ['any', 'Numerical', '...']],
   ['BuildMappingTest', ['Numerical', '...']],
 ]);
+/** Exercise the real cursor path, including the enclosing declaration required for a scope. */
+function operandAt(text, rules) {
+  const body = text.includes('=') ? text : 'Numerical x = ' + text;
+  const source = 'Dictionary D {\n' + body;
+  const partial = partialOperand(source);
+  return operandSiteAt(scanDocument(source), rules, source.length - partial.length, partial.dots);
+}
+
 const operandCases = [
   ['EQ(', 'Numerical'],
   ['Numerical x = EQ(Age, ', 'Numerical'],
@@ -126,11 +135,11 @@ const operandCases = [
   ['Categorical c = SwitchC(', 'Numerical'],
   ['Numerical x = TableMean(t, ', 'Numerical'],
   ['Numerical x = TableMean(', 'Table'],
-  ['BuildMappingTest(source : ', undefined],
-  ['BuildMappingTest(source : target, ', undefined],
+  ['BuildMappingTest(source : ', 'output'],
+  ['BuildMappingTest(source : target, ', 'output'],
   ['Numerical x = Ignore(Age, ', 'Numerical'],
   ['Numerical x = Deploy(grid, ', 'Numerical'],
-  ['Numerical x = Deploy(grid, 1, ', undefined],          // `...` repeats nothing after an `any` parameter
+  ['Numerical x = Deploy(grid, 1, ', 'any'],              // `...` repeats nothing after an `any` parameter
   ['Numerical x = EQ(Age, 3, ', null],                  // a known fixed-arity rule has no third operand
   ['Numerical x = Diff(Age, 3, ', null],
   ['Numerical x = EQ(Age ', undefined],                 // not at the start of an operand
@@ -156,7 +165,9 @@ const operandCases = [
   ['#Khiops 9.0 (beta\nNumerical x = EQ(', 'Numerical'],
 ];
 for (const [text, expected] of operandCases) {
-  assert.strictEqual(expectedOperandType(text, paramTypes), expected, `expectedOperandType(${JSON.stringify(text)})`);
+  const site = operandAt(text, { ...RULE_MAPS, paramTypes, outputTypes: new Map([['BuildMappingTest', ['any', '...']]]) });
+  const actual = site?.kind === 'exhausted' ? null : site?.kind === 'output' ? 'output' : site?.expected;
+  assert.strictEqual(actual, expected, text);
 }
 
 for (const rule of DERIVATION_RULES) {
@@ -165,7 +176,7 @@ for (const rule of DERIVATION_RULES) {
   const fixedArguments = varargs === -1 ? types.length : varargs;
   const argumentsWritten = Array(fixedArguments).fill('value').join(', ');
   const text = `Numerical x = ${rule.label}(${argumentsWritten}, `;
-  const expected = expectedOperandType(text, RULE_MAPS.paramTypes);
-  assert.strictEqual(expected === null, varargs === -1, `${rule.label}: operand arity from ${rule.signature}`);
+  const site = operandAt(text, RULE_MAPS);
+  assert.strictEqual(site?.kind, varargs === -1 ? 'exhausted' : 'input', `${rule.label}: operand arity from ${rule.signature}`);
 }
 console.log(`Completion context tests passed (${cases.length + metadataKeyCases.length + declaredTypeCases.length + hashWordCases.length + operandCases.length + partialCases.length} cases).`);

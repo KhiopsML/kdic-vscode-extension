@@ -101,8 +101,6 @@ If no binary is found, built-in diagnostics must remain available.
 ## Regex tips
 
 - Names are stored **unquoted** (`decodeIdentifier` / `tokenName`); backtick escapes are doubled (`` `` ``).
-- To search braces, parentheses or `;` in text, use `maskQuoted(text, resetAtNewline)` first and search the
-  result: quoted text is blanked, offsets and line breaks are preserved.
 - Prefer tokens (`tokenizeKdic`) over regexes when a check must not be fooled by strings or comments.
 
 ## Before finishing a change

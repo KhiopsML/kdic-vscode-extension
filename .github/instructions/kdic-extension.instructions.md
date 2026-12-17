@@ -55,11 +55,10 @@ defines (`Entity(Target) e = …`), never in the source scopes. Then, only for w
    specific names first (`TimestampTZ` before `Timestamp`, `TextList` before `Text`).
 3. Patterns built from `TYPE_ALTERNATION` pick it up automatically.
 
-## Adding a line pattern (`src/validation/line-grammar.ts`)
+## Recognizing a statement
 
-Line patterns are tested against the **trimmed, comment-free** line. Add to `OUTSIDE_DICTIONARY` or
-`INSIDE_DICTIONARY`, building the regex from `IDENTIFIER_PATTERN` / `METADATA_PATTERN` / `TYPE_ALTERNATION`.
-Keep one concern per pattern.
+Record statement boundaries in `structure.ts` using the significant tokens of `scanDocument`.
+`line-grammar.ts` checks the text outside those ranges, not a second grammar of complete lines.
 
 ## Adding a diagnostic check
 
@@ -79,13 +78,11 @@ Then call it from `validate()` in `src/validator.ts`, in pipeline order. Report 
 `out.atLine(line, col, endCol, message)`; pass `Severity.Warning` as last argument for warnings.
 
 Useful pieces: `structure.dictionaries[i].declarations` (`type`, `name`, `nameText`, `relationTarget`,
-`equalsIndex`), `structure.dictionaries[i].blocks` (the `} Name [= rule] ;` tail of each variable block:
-`name`, `nameText`, `equalsIndex`; blocks are not declarations, so no check on variables sees them),
-`dictionary.header` (`name`, `keys`, `valid`), `tokenName(token)` to get a decoded name,
-`maskQuoted()` to search delimiters in code while ignoring quoted text.
+`equalsIndex`), `structure.dictionaries[i].blocks` (members and `} Name [= rule] ;` tail, including
+incomplete blocks; use `isNamedBlock` for name resolution), `dictionary.header` (`name`, `keys`, `valid`),
+`tokenName(token)` to get a decoded name.
 
-**Continuation lines** (multi-line derivations) must not be flagged as unknown: `line-grammar.ts` already
-skips them (`isContinuation`).
+**Continuation lines** belong to their enclosing statement even when its derivation spans lines.
 
 ## Diagnostic severity convention
 
@@ -104,8 +101,6 @@ If no binary is found, built-in diagnostics must remain available.
 ## Regex tips
 
 - Names are stored **unquoted** (`decodeIdentifier` / `tokenName`); backtick escapes are doubled (`` `` ``).
-- To search braces, parentheses or `;` in text, use `maskQuoted(text, resetAtNewline)` first and search the
-  result: quoted text is blanked, offsets and line breaks are preserved.
 - Prefer tokens (`tokenizeKdic`) over regexes when a check must not be fooled by strings or comments.
 
 ## Before finishing a change

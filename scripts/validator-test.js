@@ -8,9 +8,9 @@ const path = require('path');
 
 const validator = require(path.join(__dirname, '..', 'out', 'validator.js'));
 const { buildRuleMaps } = require(path.join(__dirname, '..', 'out', 'rule-maps.js'));
-const { stripLineComments, extractDictionaryNames } = require(path.join(__dirname, '..', 'out', 'kdic-syntax.js'));
 const { tokenizeKdic } = require(path.join(__dirname, '..', 'out', 'kdic-lexer.js'));
-const { parseCall } = require(path.join(__dirname, '..', 'out', 'validation', 'call-tree.js'));
+const { parseCall } = require(path.join(__dirname, '..', 'out', 'syntax', 'call-tree.js'));
+const { scanDocument } = require('../out/syntax/scan-document');
 const { KdicTextDocument } = require(path.join(__dirname, '..', 'out', 'kdic-text-document.js'));
 const { formatsOf, isValidFormat } = require(path.join(__dirname, '..', 'out', 'date-time-formats.js'));
 const { FORMAT_METADATA_KEYS } = require(path.join(__dirname, '..', 'out', 'kdic-syntax.js'));
@@ -62,16 +62,21 @@ function assertDiagnostic(name, text, messagePart) {
   );
 }
 
-function testCommentHelpers() {
-  const source = 'Categorical value = Concat("//", "text"); // comment';
-  assert.strictEqual(
-    stripLineComments(source),
-    'Categorical value = Concat("//", "text");           ',
-  );
-  assert.deepStrictEqual(
-    [...extractDictionaryNames('// Dictionary Phantom\nDictionary Real {')],
-    ['Real'],
-  );
+/** Source offsets refer to the same text even when comments are omitted from the parser's indices. */
+function testSharedScan() {
+  const text = 'Dictionary D\r\n{\r\n // skip\r\n Numerical `a``//b`; // skip\r\n <Label="a""//b">\r\n <Bad=>\r\n};';
+  const document = new KdicTextDocument(text);
+  const scan = scanDocument(document);
+  assert.strictEqual(scan.document, document);
+  assert.deepStrictEqual(scan.allTokens.filter(t => t.kind === 'comment').map(t => t.text), ['// skip\r', '// skip\r']);
+  const [declaration] = scan.structure.dictionaries[0].declarations;
+  assert.strictEqual(scan.tokens[declaration.nameIndex].start, text.indexOf('`a'));
+  assert.strictEqual(declaration.nameText, 'a`//b');
+  const tag = scan.metadata.tagByStart.get(declaration.endIndex + 1);
+  assert.strictEqual(tag.value.start, text.indexOf('"a'));
+  assert.deepStrictEqual(scanDocument(text).structure, scan.structure);
+  assert.deepStrictEqual(validate(document, rules).map(d => [d.line, d.col, d.endCol, d.message]),
+    [[5, 1, 2, 'Invalid or unclosed metadata.']]);
 }
 
 function testLexicalTokens() {
@@ -89,8 +94,6 @@ function testLexicalTokens() {
   for (const token of tokens) {
     assert.strictEqual(source.slice(token.start, token.end), token.text);
   }
-  assert.strictEqual(stripLineComments(source).length, source.length);
-  assert.ok(stripLineComments(source).includes('`a``//b` "x""//y"'));
   assert.deepStrictEqual(tokenizeKdic('#Khiops (header)\n#Missing').map(token => token.kind), ['comment', 'missing']);
 
   const controlCharacters = '"a\r<//b>" `a\r//b`';
@@ -98,7 +101,6 @@ function testLexicalTokens() {
     ['string', '"a\r<//b>"', true],
     ['quotedIdentifier', '`a\r//b`', true],
   ]);
-  assert.strictEqual(stripLineComments(controlCharacters), controlCharacters);
   assert.deepStrictEqual(tokenizeKdic('// comment\r )\nDictionary').map(token => token.kind), ['comment', 'identifier']);
 }
 
@@ -154,6 +156,14 @@ function testStringSemicolonInDerivation() {
 }
 
 function testUnknownDictionaryReference() {
+  for (const decoy of ['// Dictionary Phantom', 'Categorical `Dictionary Phantom`;',
+    'Categorical s = CopyC("Dictionary Phantom");', 'Numerical a; <Label="Dictionary Phantom">']) {
+    const diagnostics = diagnosticsFor(`Dictionary D\n{\n ${decoy}\n Table(Phantom) t;\n Entity(Phantom) e;\n};`);
+    assert.deepStrictEqual(diagnostics.filter(d => d.message.includes("Dictionary 'Phantom' is not declared"))
+      .map(d => [d.line, d.col]), [[3, 7], [4, 8]], decoy);
+  }
+  assertNoDiagnostics('forward quoted relation',
+    'Dictionary D { Table(`A`` B`) rows; };\nDictionary `A`` B` { Numerical x; };');
   assertDiagnostic('unknown dictionary reference', `Dictionary Real
 {
     Table(Phantom) vehicles;
@@ -203,6 +213,10 @@ function testStructuralBoundaries() {
   const unknownLine = diagnosticsFor('Dictionary Records\n{\n 12 apples;\n};');
   assert.ok(unknownLine.some(d => d.severity === 1 && d.message.includes('Line does not match kdic grammar')));
   assert.ok(!unknownLine.some(d => d.severity === 0));
+  const junk = 'Dictionary D\n{\n Numerical a; <Label="a; //"> 42 // not a statement\n};';
+  assert.deepStrictEqual(diagnosticsFor(junk).map(d => [d.severity, d.line, d.col, d.endCol]),
+    [[0, 2, junk.split('\n')[2].indexOf('42'), junk.split('\n')[2].indexOf('42') + 2]]);
+  assertDiagnostic('invalid second declaration', 'Dictionary D { Numerical a; Numerical ; };', 'Invalid variable name');
 
   assertDiagnostic('unclosed dictionary', `Dictionary Records
 {
@@ -246,6 +260,41 @@ function testStructuralBoundaries() {
     const diagnostics = diagnosticsFor(text);
     assert.ok(diagnostics.some(d => d.severity === 0 && d.message.includes(message) && d.line === line && d.col === col),
       `${name}: expected ${message} at ${line}:${col}\n${JSON.stringify(diagnostics, null, 2)}`);
+  }
+}
+
+/** Layouts measured on Khiops 11.0.3-a.0; a rejection can still exit with status zero. */
+function testStatementLayouts() {
+  const block = '{\n Numerical a; <VarKey=1>\n} Words;';
+  const source = body => `Dictionary D\n{\n${body}\n};`;
+  const { tokens, structure } = scanDocument(source(block.slice(0, -1) + '\n Numerical b;'));
+  const [dictionary] = structure.dictionaries;
+  const [tail] = dictionary.blocks;
+  assert.strictEqual(tokens[tail.closeIndex].text, '}');
+  assert.strictEqual(tokens[tail.endIndex], dictionary.declarations[1].start);
+  assert.deepStrictEqual(tail.members.map(member => member.nameText), ['a']);
+  assert.strictEqual(tail.nameText, 'Words');
+  for (const body of [
+    block.replace('=', ' = '), block.replace('} ', '}'), block.replace('} ', '}\n'),
+    `${block}\n{\n Numerical b; <VarKey=1>\n} More = CopyBlock(\n Words);`,
+    'Numerical a; Numerical b = Sum(\n a, 1);',
+    'Numerical a; <Label="; //"> Unused Numerical b =\n Sum(a, 1);',
+  ]) {
+    assertNoDiagnostics(body, source(body));
+  }
+  for (const [body, line, col, part] of [
+    [block.replace('}', ' Categorical b; <VarKey=2>\n}'), 4, 1, 'same type'],
+    [block.replace('a;', 'a = Sum(1, 2);'), 3, 13, 'derived individually'],
+    [block.replace('=1', '=0'), 3, 22, 'must be between'],
+    [block.replace('Numerical', 'Date'), 3, 1, 'must be Numerical'],
+    [block.replace(' Words', ''), 4, 0, 'must have a name'],
+    [block.slice(0, -1), 4, 0, 'must have a name'],
+    [block.replace('Words', 'Words junk'), 4, 0, 'must have a name'],
+    [block.slice(0, -1) + '\n Numerical b;', 4, 0, 'must have a name'],
+    ['Numerical a; junk', 2, 13, 'Only metadata'],
+  ]) {
+    assert.ok(diagnosticsFor(source(body)).some(d => d.severity === 0 && d.line === line && d.col === col
+      && d.message.includes(part)), body);
   }
 }
 
@@ -319,6 +368,19 @@ Dictionary Events
 }
 
 function testDeclarationTerminators() {
+  const unfinished = createDocument('Dictionary Main\n{\n Numerical a // note\n Numerical b\n};');
+  const scan = scanDocument(unfinished);
+  assert.deepStrictEqual(scan.structure.dictionaries[0].declarations.map(d => d.nameText), ['a', 'b']);
+  assert.deepStrictEqual(scan.issues.map(issue => unfinished.positionAt(issue.start).line), [2, 3]);
+  for (const cursor of [2, 3]) {
+    assert.deepStrictEqual(validate(unfinished, rules, cursor).map(d => [d.line, d.message]),
+      [[cursor === 2 ? 3 : 2, "Missing ';' at end of variable declaration."]]);
+  }
+  const header = 'Dictionary Main (id, // unfinished\n{\n Categorical id;\n};';
+  assert.deepStrictEqual(diagnosticsFor(header).filter(d => !d.severity).map(d => [d.line, d.col, d.message]),
+    [[0, 16, "Unclosed '('."]]);
+  assertNoDiagnostics('quoted comment markers and forward reference',
+    'Dictionary Main\n{\n Categorical x = Concat(`a``//b`, "a""//b"); // end\n Categorical `a``//b`;\n};');
   const missing = `Dictionary Records
 {
     Numerical result = Sum(
@@ -808,11 +870,49 @@ function testDerivationConstants() {
   assertDiagnostic('malformed numeric input before output operands', 'Dictionary Records\n{\n Table(Records) output = BuildDummyTable(1e+ : first);\n};', 'Invalid numerical constant');
 }
 
+/** Only definite statement boundaries recover an unfinished derivation. */
+function testDerivationRanges() {
+  const text = `Dictionary D {
+ Numerical a; <Label="x=y">
+ Numerical b = Sum(a,
+ { Numerical m; <VarKey = 1> } B = CopyBlock(X);
+ Numerical c = Sum(
+   a, 1);
+ Numerical d = Sum(a,
+ Numerical e = Concat("x", "y");
+ Numerical f = Sum(
+Dictionary Next { Numerical g = Sum(1, 2); };`;
+  const { tokens, structure } = scanDocument(text);
+  const [first, second] = structure.dictionaries;
+  const ranges = dictionary => dictionary.derivations.map(({ owner, start, end }) =>
+    [owner.nameText, tokens.slice(start, end).map(token => token.text).join('')]);
+  assert.deepStrictEqual(ranges(first), [['b', 'Sum(a,'], ['B', 'CopyBlock(X)'], ['c', 'Sum(a,1)'],
+    ['d', 'Sum(a,'], ['e', 'Concat("x","y")'], ['f', 'Sum(']]);
+  assert.deepStrictEqual(ranges(second), [['g', 'Sum(1,2)']]);
+  assertDiagnostic('type check after open call', text, "'Concat' returns 'Categorical'");
+  const legacy = diagnosticsFor('Dictionary D\n{\n Continuous count = TableCount(Services);\n};');
+  assert.deepStrictEqual(legacy.map(d => d.message), ["'Continuous' is not a type: a declaration starts with 'Unused' or a type."]);
+}
+
 function testRuleCallOutputMappings() {
   const parse = text => {
     const tokens = tokenizeKdic(text);
-    return parseCall(tokens, 0, tokens.length);
+    return parseCall(tokens, 0, tokens.length, { outputRules: new Set(['BuildRule']) });
   };
+  const source = 'Mystery([a,b], "a" + "b", .Inner(`x,y`, ":") : z)';
+  const tokens = tokenizeKdic(source);
+  const spans = call => call.args.map(({ start, end }) => source.slice(tokens[start].start, tokens[end - 1].end));
+  const ordinary = parse(source);
+  assert.deepStrictEqual(spans(ordinary), ['[a,b]', '"a" + "b"', '.Inner(`x,y`, ":")', 'z']);
+  assert.deepStrictEqual(ordinary.separators.map(i => tokens[i].start),
+    [source.indexOf('],') + 1, source.indexOf('", .') + 1, source.lastIndexOf(':')]);
+  assert.strictEqual(ordinary.outputSeparator, undefined);
+  const nested = ordinary.args[2].argument.call;
+  assert.deepStrictEqual(spans(nested), ['`x,y`', '":"']);
+  const open = parseCall(tokens, 0, nested.closeIndex, { allowOpen: true });
+  assert.ok(open.open && open.args[2].argument.call.open);
+  assert.deepStrictEqual(spans(open.args[2].argument.call), spans(nested));
+  assert.strictEqual(parse('F('.repeat(102) + 'a' + ')'.repeat(102)), undefined);
   const unmapped = parse('BuildRule(source)');
   assert.ok(unmapped);
   assert.strictEqual(unmapped.outputNames, undefined);
@@ -827,6 +927,7 @@ function testRuleCallOutputMappings() {
   assert.deepStrictEqual(mapped.args.map(argument => argument.kind), ['variable', 'call']);
   assert.deepStrictEqual(mapped.outputNames.map(token => token.text), ['`target field`', 'other']);
   assert.strictEqual(mapped.outputSeparator.text, ':');
+  assert.deepStrictEqual(mapped.separators, [3, 10, 12]);
 
   const quotedColon = parse('Rule("value:still input")');
   assert.ok(quotedColon);
@@ -1189,8 +1290,8 @@ function testStatementStart() {
 }
 
 function run() {
-  testCommentHelpers();
   testLexicalTokens();
+  testSharedScan();
   testTextDocument();
   testQuotedStringsAndIdentifiers();
   testStringSemicolonInDerivation();
@@ -1198,6 +1299,7 @@ function run() {
   testKeyAndMissingSemicolonDiagnostics();
   testStructuralBoundaries();
   testVariableBlocks();
+  testStatementLayouts();
   testMultilineDerivation();
   testDeclarationTerminators();
   testMetadataSyntax();
@@ -1211,6 +1313,7 @@ function run() {
   testScopeOperator();
   testDictionaryKeysAndNames();
   testDerivationConstants();
+  testDerivationRanges();
   testRuleCallOutputMappings();
   testDerivationArgumentScopes();
   testMultipleTableArgumentScopes();

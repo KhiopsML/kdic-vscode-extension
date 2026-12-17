@@ -1,7 +1,7 @@
 /** Checks of the multi-table schema: root dictionaries, key lengths along relations, and external entities. */
 import { tokenName } from '../kdic-lexer';
 import type { DiagnosticCollector } from './diagnostics';
-import { dictionariesByName, type Declaration, type Dictionary, type Structure } from './structure';
+import { dictionariesByName, type Declaration, type Dictionary, type Structure } from '../syntax/structure';
 
 /** A relation variable, `Table(X)` or `Entity(X)`, whose target is a dictionary of the file. */
 interface Relation {

@@ -1,8 +1,12 @@
 #!/usr/bin/env node
+// Tests scope- and type-aware completion of derivation operands.
 'use strict';
 
 const assert = require('assert');
-const { operandVariablesAt } = require('../out/operand-completion');
+const { operandVariables } = require('../out/operand-completion');
+const { partialOperand } = require('../out/completion-context');
+const { scanDocument } = require('../out/syntax/scan-document');
+const { operandSiteAt } = require('../out/semantics/operand-site');
 const { DERIVATION_RULES } = require('../out/derivation-rules');
 const { buildRuleMaps } = require('../out/rule-maps');
 
@@ -45,7 +49,9 @@ Dictionary Item
 function at(text) {
   const offset = text.indexOf('|');
   assert.ok(offset >= 0, 'no cursor in the text');
-  const found = operandVariablesAt(text.slice(0, offset) + text.slice(offset + 1), offset, rules);
+  const scan = scanDocument(text.replace('|', ''));
+  const typed = partialOperand(text.slice(0, offset));
+  const found = operandVariables(operandSiteAt(scan, rules, offset - typed.length, typed.dots));
   return found && {
     names: found.variables.map(variable => variable.nameText),
     blocks: found.blocks.map(block => block.nameText),
@@ -70,7 +76,8 @@ const cases = [
   ['before what follows', client('Numerical x = Sum(|, age);'), here(CLIENT, 'Numerical')],
   ['next line', client('Numerical x = Sum(age,\n        |);'), here(CLIENT, 'Numerical')],
   ['after a comment', client('Numerical x = Sum(age, // the second\n        |);'), here(CLIENT, 'Numerical')],
-  ['call not closed', client('Numerical x = Sum(|'), here(['id', 'age', 'segment', 'purchases', 'last', 'hidden'], 'Numerical')],
+  ['call not closed', client('Numerical x = Sum(|'), here(CLIENT, 'Numerical')],
+  ['open quote and call before next declaration', client('Categorical x = Concat("a",\n Concat(`a``|'), here(CLIENT, 'Categorical')],
   ['backquoted name started', client('Numerical x = Sum(`ag|`);'), here(CLIENT, 'Numerical')],
   ['nested call', client('Numerical x = Sum(age, Length(|));'), here(CLIENT, 'Categorical')],
   ['table rule, first operand', client('Numerical x = TableMean(|);'), here(CLIENT, 'Table')],
@@ -112,7 +119,7 @@ const cases = [
 
   // Not an operand, or a scope that is not known.
   ['unregistered rule', client('Numerical x = Mystery(|);'), undefined],
-  ['operand beyond the parameters', client('Numerical x = ContributionValueAt(a, b, c, |);'), here(CLIENT, 'any')],
+  ['operand beyond the parameters', client('Numerical x = ContributionValueAt(a, b, c, |);'), undefined],
   ['table not resolved', client('Numerical x = TableMean(age, |);'), undefined],
   ['table of a dictionary not declared', client('Table(Missing) lost;\n    Numerical x = TableMean(lost, |);'), undefined],
   ['after an operand', client('Numerical x = Sum(age |);'), undefined],
@@ -122,6 +129,7 @@ const cases = [
   ['after a number', client('Numerical x = Sum(3.|);'), undefined],
   ['number started', client('Numerical x = Sum(12|);'), undefined],
   ['in a metadata tag', client('Numerical y; <Cost=|>'), undefined],
+  ['rejected declaration has no scope', client('Continuous n = TableCount(|);'), undefined],
   ['declaration, not a derivation', client('Numerical |'), undefined],
   ['outside a dictionary', 'Sum(|', undefined],
   ['in the header', 'Dictionary Client (|)\n{\n};', undefined],
@@ -129,6 +137,19 @@ const cases = [
 
 for (const [name, text, expected] of cases) {
   assert.deepStrictEqual(at(text), expected, name);
+}
+
+for (const [prefix, kind, position, expected, dictionary] of [
+  ['BuildEntity(age, ', 'input', 1, 'any', 'Client'],
+  ['BuildEntity(age : ', 'output', 0, 'any', 'Purchase'],
+  ['EQ(age, 1, ', 'exhausted', 2, 'any', undefined],
+  ['TableMean(unknown, ', 'input', 1, 'Numerical', undefined],
+  ['BuildTemporalJoin(purchases, ', 'input', 1, 'any', 'Purchase'],
+]) {
+  const text = client(`Entity(Purchase) x = ${prefix});`);
+  const site = operandSiteAt(scanDocument(text), rules, text.indexOf(prefix) + prefix.length, 0);
+  assert.deepStrictEqual([site.kind, site.position, site.expected, site.scope?.dictionary.header.name.text],
+    [kind, position, expected, dictionary], prefix);
 }
 
 // A derivation in another dictionary sees that dictionary.

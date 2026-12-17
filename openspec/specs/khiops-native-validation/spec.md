@@ -7,7 +7,7 @@ Provide diagnostics from the native Khiops parser alongside the built-in KDIC di
 ## Scope and verification
 
 - Khiops is the authority for complete semantic validation. Language reference: [Khiops dictionary files](https://khiops.org/api-docs/kdic/dictionary-files/).
-- `scripts/khiops-validation-test.js` covers the parsing of Khiops output. The save-time behavior (gating on built-in errors, serialized runs, stale documents, settings changes) is covered by `scripts/vscode-host-tests/`, which uses a mock Khiops executable. With `KDIC_VSCODE_CORPUS` set, the host tests also run the real Khiops on fixtures, to check that the errors for unknown variables land on the lines that use them and that a dictionary Khiops accepts clears them. Process failures, timeouts, and unusual paths are not covered.
+- `scripts/khiops-validation-test.js` covers native error location. Runner tests cover setup, launch, interruption, timeout and exit status. The VS Code host suite exercises save gates, failed rechecks, stale results and recovery with a mock executable. With `KDIC_VSCODE_CORPUS` set it also checks real Khiops error locations and acceptance.
 
 ## Requirements
 
@@ -31,11 +31,18 @@ The extension SHALL discover the native binary from an explicit path or platform
 
 #### Scenario: No explicit setting
 - **WHEN** `kdic.khiopsPath` is empty
-- **THEN** discovery checks `KHIOPS_HOME/bin/MODL.exe` on Windows, `/Applications/Khiops.app/Contents/Resources/bin/MODL` on macOS, or `/usr/bin/MODL_openmpi` on Linux
+- **THEN** discovery checks `KHIOPS_HOME/bin/MODL.exe` on Windows, `/Applications/Khiops.app/Contents/Resources/bin/MODL_openmpi` on macOS, or `/usr/bin/MODL_openmpi` on Linux
 
 #### Scenario: Explicit path not found
 - **WHEN** a nonempty explicit path does not resolve to a binary
 - **THEN** discovery does not try the automatic platform locations
+
+### Requirement: Serial execution
+Every invocation of Khiops SHALL set `_KHIOPS_SERIAL_NO_MPI` to `true`, including the version check, to avoid initializing MPI.
+
+#### Scenario: Parent environment sets a different value
+- **WHEN** the extension starts Khiops on any platform
+- **THEN** the process receives `_KHIOPS_SERIAL_NO_MPI=true` even if the parent environment sets another value
 
 ### Requirement: Fallback to built-in validation
 The extension SHALL keep built-in validation when no native binary is available.
@@ -102,9 +109,28 @@ The extension SHALL write native-validation trace messages to the Khiops output 
 - **WHEN** debug traces are enabled and a native validation run starts
 - **THEN** the output channel receives trace information about the run
 
+### Requirement: Native validation outcome
+The extension SHALL distinguish an accepted dictionary, a dictionary rejected by Khiops and a check that could not complete. Only a completed successful check without reported errors SHALL count as acceptance.
+
+#### Scenario: Successful check without errors
+- **WHEN** a current check completes successfully without recognized error messages, including a successful run with empty output
+- **THEN** the extension clears previous native diagnostics for that document
+
+#### Scenario: Rejection despite a successful exit
+- **WHEN** Khiops reports a dictionary error but exits successfully
+- **THEN** the extension publishes the corresponding native diagnostic rather than treating the document as accepted
+
+#### Scenario: Inconclusive check
+- **WHEN** a current check cannot be prepared or started, times out, is interrupted or exits unsuccessfully without a dictionary error
+- **THEN** the extension warns that native validation could not complete and makes the reason available in the Khiops output channel even with debugging off
+- **AND** it neither replaces native diagnostics with a successful empty result nor reports a process failure as an error in the dictionary
+- **AND** built-in validation and the next eligible native check remain available
+
+#### Scenario: Obsolete check fails
+- **WHEN** the document was edited or closed, or its native validation was disabled or switched to a different executable before a failure arrived
+- **THEN** the obsolete result provokes neither a new warning nor a diagnostic update
+
 ## Known limitations
 
-- Binary discovery checks existence, not successful execution. A process failure is traced only when debugging is enabled; parsed output can be empty, and the native diagnostic collection can then be cleared.
-- A failure to write the temporary scenario file ends that run without a user-visible error.
-- After a settings change, built-in diagnostics are revalidated immediately but native validation runs only on the next eligible save.
+- Changing native validation settings refreshes binary discovery, not built-in diagnostics. A new native check waits for the next eligible save.
 - If an auto-save has no recorded save reason, it is not skipped even when `kdic.runKhiopsOnAutoSave` is false.

@@ -12,7 +12,7 @@
 import * as vscode from 'vscode';
 import { fileHasLoneCarriageReturn } from './carriage-returns';
 import { findKhiopsBinary, runKhiops, type Trace } from './khiops-runner';
-import type { KhiopsServices } from './khiops-services';
+import { warnWithOutput, type KhiopsServices } from './khiops-services';
 import { parseKhiopsErrorLocations } from './khiops-validation';
 import { RULE_MAPS } from './rule-maps';
 import { Severity, validate } from './validator';
@@ -20,10 +20,13 @@ import { Severity, validate } from './validator';
 /** Delay between the last keystroke and the built-in validation. */
 const VALIDATE_DEBOUNCE_MS = 300;
 
+/** Also recognize untitled documents assigned the KDIC language. */
 const isKdic = (document: vscode.TextDocument): boolean => document.languageId === 'kdic';
 
+/** Read the current configuration rather than capturing it at activation. */
 const settings = (): vscode.WorkspaceConfiguration => vscode.workspace.getConfiguration('kdic');
 
+/** Owns the two collections and all pending validation work for one activation. */
 export class DiagnosticsController implements vscode.Disposable {
   private readonly builtIn = vscode.languages.createDiagnosticCollection('kdic');
   private readonly khiops = vscode.languages.createDiagnosticCollection('khiops');
@@ -34,6 +37,7 @@ export class DiagnosticsController implements vscode.Disposable {
 
   /** The Khiops executable, or undefined when native validation is disabled or Khiops is not installed. */
   private khiopsPath: string | undefined;
+  private nativeRevision = 0;
   /** Khiops runs one document at a time: each run waits for the previous one. */
   private nativeQueue: Promise<void> = Promise.resolve();
 
@@ -66,20 +70,24 @@ export class DiagnosticsController implements vscode.Disposable {
     this.checkOpenDocuments();
   }
 
+  /** Invalidate in-flight disk checks and native runs before releasing their collections. */
   dispose(): void {
     this.khiopsPath = undefined;
+    this.fileChecks.clear();
     for (const timer of this.validateTimers.values()) { clearTimeout(timer); }
     this.disposables.forEach(disposable => disposable.dispose());
   }
 
   // ─────────────────────────── Settings ──────────────────────────────────────
 
+  /** Debugging controls traces, not execution warnings. */
   private debugTracesEnabled(): boolean {
     return settings().get<boolean>('enableDebugTraces', false);
   }
 
   /** Locates the Khiops binary according to the settings; without one, only built-in diagnostics remain. */
   private refreshKhiops(): void {
+    this.nativeRevision++;
     const enabled = settings().get<boolean>('enableKhiopsValidation', true);
     this.khiopsPath = enabled ? findKhiopsBinary(settings().get<string>('khiopsPath', ''), this.trace) : undefined;
     this.trace(`[Khiops] Runtime config: enableKhiopsValidation=${enabled}, useKhiops=${Boolean(this.khiopsPath)}`);
@@ -91,6 +99,7 @@ export class DiagnosticsController implements vscode.Disposable {
     }
   }
 
+  /** Refresh native availability without revalidating documents or simulating a save. */
   private onConfigurationChange(event: vscode.ConfigurationChangeEvent): void {
     if (event.affectsConfiguration('kdic.enableDebugTraces') && this.debugTracesEnabled()) {
       this.output.show(true);
@@ -103,6 +112,7 @@ export class DiagnosticsController implements vscode.Disposable {
 
   // ─────────────────────────── Built-in validation ───────────────────────────
 
+  /** Documents already open at activation will not emit another open event. */
   private checkOpenDocuments(): void {
     for (const document of vscode.workspace.textDocuments.filter(isKdic)) { void this.checkFile(document); }
   }
@@ -155,6 +165,7 @@ export class DiagnosticsController implements vscode.Disposable {
     return diagnostics;
   }
 
+  /** Debounce built-in checks independently per document; edits never start native checks. */
   private onChange(event: vscode.TextDocumentChangeEvent): void {
     const document = event.document;
     const key = document.uri.toString();
@@ -210,30 +221,47 @@ export class DiagnosticsController implements vscode.Disposable {
     this.runNative(document, this.khiopsPath);
   }
 
-  /** Queues a Khiops run; its result is published only if the document is still open and unchanged. */
+  /** Report a failed check separately: it says nothing about the last published dictionary errors. */
+  private warnNativeFailure(file: string, reason: string, output = ''): void {
+    this.output.appendLine(`[Khiops] Native validation could not complete for ${file}: ${reason}`);
+    if (output) { this.output.appendLine(output); }
+    warnWithOutput(this.output, `Native Khiops validation could not complete for ${file}.`);
+  }
+
+  /** Queued results and failures expire together, even when a setting changes back to its old value. */
   private runNative(document: vscode.TextDocument, binary: string): void {
     const version = document.version;
     const text = document.getText();
-    const isCurrent = (): boolean => !document.isClosed && document.version === version && this.khiopsPath === binary;
+    const revision = this.nativeRevision;
+    const isCurrent = (): boolean => !document.isClosed && document.version === version
+      && this.nativeRevision === revision && this.khiopsPath === binary;
 
     this.nativeQueue = this.nativeQueue.then(async () => {
       if (!isCurrent()) { return; }
       await this.checkVersion(binary);
       if (!isCurrent()) { return; }
-      const output = await runKhiops(binary, document.uri.fsPath, this.trace);
-      if (output === undefined) { return; }
+      const result = await runKhiops(binary, document.uri.fsPath, this.trace);
+      if (!isCurrent()) { return; }
+      if (result.verdict === 'unknown') {
+        this.warnNativeFailure(document.fileName, result.reason, result.output);
+        return;
+      }
 
-      const diagnostics = parseKhiopsErrorLocations(output, text).map(({ line, message }) => {
+      const locations = result.verdict === 'accepts' ? [] : parseKhiopsErrorLocations(result.output, text);
+      const diagnostics = locations.map(({ line, message }) => {
         const diagnostic = new vscode.Diagnostic(
           new vscode.Range(line, 0, line, Number.MAX_SAFE_INTEGER), message, vscode.DiagnosticSeverity.Error);
         diagnostic.source = 'khiops';
         return diagnostic;
       });
       this.trace(`[Khiops] Parsed ${diagnostics.length} diagnostic(s)`);
-      if (isCurrent()) { this.khiops.set(document.uri, diagnostics); }
-    }).catch(error => this.trace(`[Khiops] Validation failed: ${error}`));
+      this.khiops.set(document.uri, diagnostics);
+    }).catch(error => {
+      if (isCurrent()) { this.warnNativeFailure(document.fileName, String(error)); }
+    });
   }
 
+  /** A later document at the same URI must not inherit pending work or either set of diagnostics. */
   private onClose(document: vscode.TextDocument): void {
     const key = document.uri.toString();
     clearTimeout(this.validateTimers.get(key));

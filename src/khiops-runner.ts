@@ -8,6 +8,7 @@ import * as cp from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { classifyKhiopsRun, type KhiopsCheck } from './khiops-validation';
 
 /** Receives debug messages (a no-op unless the user enabled debug traces). */
 export type Trace = (message: string) => void;
@@ -15,11 +16,11 @@ export type Trace = (message: string) => void;
 const IS_WINDOWS = process.platform === 'win32';
 
 /** Name of the Khiops executable on this platform. */
-const BINARY_NAME = IS_WINDOWS ? 'MODL.exe' : process.platform === 'darwin' ? 'MODL' : 'MODL_openmpi';
+const BINARY_NAME = IS_WINDOWS ? 'MODL.exe' : 'MODL_openmpi';
 
 /** Where the Khiops installers put the executable on macOS and Linux (Windows uses KHIOPS_HOME). */
 const DEFAULT_LOCATION = process.platform === 'darwin'
-  ? '/Applications/Khiops.app/Contents/Resources/bin/MODL'
+  ? '/Applications/Khiops.app/Contents/Resources/bin/MODL_openmpi'
   : process.platform === 'linux' ? '/usr/bin/MODL_openmpi' : undefined;
 
 /** Time Khiops gets to parse a dictionary file before the run is abandoned. */
@@ -34,10 +35,12 @@ export interface ProcessResult {
 
 /**
  * Runs the Khiops executable with `args` and waits for it to end. Never rejects: a process that cannot
- * be started comes back as `error`. `KHIOPS_PROC_NUMBER=1` keeps Khiops from starting parallel workers.
+ * be started comes back as `error`. Disable MPI initialization and parallel workers on every platform.
  */
 export function execKhiopsProcess(binary: string, args: string[], options: cp.ExecFileOptions): Promise<ProcessResult> {
-  const launch: cp.ExecFileOptions = { ...options, env: { ...process.env, KHIOPS_PROC_NUMBER: '1' } };
+  const launch: cp.ExecFileOptions = {
+    ...options, env: { ...process.env, KHIOPS_PROC_NUMBER: '1', _KHIOPS_SERIAL_NO_MPI: 'true' },
+  };
   let command = binary;
   if (IS_WINDOWS && path.extname(binary).toLowerCase() === '.cmd') { // a batch script needs a shell
     launch.shell = true;
@@ -117,47 +120,38 @@ function buildCheckScenario(dictionaryPath: string): string {
   ].join('\n');
 }
 
-/** Everything a batch run printed (standard output and error, plus the error log on Windows), and how it ended. */
+/** Everything a batch run printed on standard output and error, and how it ended. */
 export interface KhiopsProcessResult {
   output: string;
   error: cp.ExecFileException | null;
 }
 
-/** Runs a batch scenario: writes it to `directory`, which also receives Khiops' log, and runs Khiops on it. */
+/** Writes a batch scenario to `directory` and runs Khiops on it. */
 export async function execKhiops(
-  binary: string, directory: string, scenario: string, timeoutMs: number, trace: Trace,
+  binary: string, directory: string, scenario: string, { timeout, trace }: { timeout: number; trace: Trace },
 ): Promise<KhiopsProcessResult> {
   const scenarioFile = path.join(directory, 'scenario.prm');
-  // Windows cannot write the log to /dev/stdout, so it goes to a file that is read back.
-  const logFile = path.join(directory, 'khiops.log');
   fs.writeFileSync(scenarioFile, scenario, 'utf-8');
 
-  const args = ['-b', '-i', scenarioFile, '-e', IS_WINDOWS ? logFile : '/dev/stdout'];
+  const args = ['-b', '-i', scenarioFile, '-e', '/dev/stdout'];
   trace(`[Khiops] Running: ${binary} ${args.join(' ')}`);
-  const { stdout, stderr, error } = await execKhiopsProcess(binary, args, { timeout: timeoutMs });
+  const { stdout, stderr, error } = await execKhiopsProcess(binary, args, { timeout });
 
-  let log = '';
-  if (IS_WINDOWS) {
-    try { log = fs.readFileSync(logFile, 'utf-8'); }
-    catch { trace(`[Khiops] Could not read output file: ${logFile}`); }
-  }
   if (error) { trace(`[Khiops] Process error: ${error.message}`); }
-  const output = stdout + stderr + log;
+  const output = stdout + stderr;
   trace(output.trim() ? `[Khiops] Output:\n${output}` : '[Khiops] No output captured');
   return { output, error };
 }
 
-/**
- * Lets Khiops parse a dictionary file and returns everything it printed.
- * Resolves to `undefined` when the run could not even be set up (no temporary scenario file).
- */
-export async function runKhiops(binary: string, dictionaryPath: string, trace: Trace): Promise<string | undefined> {
+/** Loads a dictionary once, retaining the native status and treating setup failures as inconclusive. */
+export async function runKhiops(binary: string, dictionaryPath: string, trace: Trace): Promise<KhiopsCheck> {
   trace(`[Khiops] Dictionary: ${dictionaryPath}`);
   try {
-    return await withTemporaryDirectory(os.tmpdir(), 'kdic-check-', async directory =>
-      (await execKhiops(binary, directory, buildCheckScenario(dictionaryPath), RUN_TIMEOUT_MS, trace)).output);
+    const run = await withTemporaryDirectory(os.tmpdir(), 'kdic-check-', directory =>
+      execKhiops(binary, directory, buildCheckScenario(dictionaryPath), { timeout: RUN_TIMEOUT_MS, trace }));
+    return classifyKhiopsRun(run);
   } catch (error) {
     trace(`[Khiops] Could not run Khiops: ${String(error)}`);
-    return undefined;
+    return classifyKhiopsRun({ error: error instanceof Error ? error : new Error(String(error)), output: '' });
   }
 }

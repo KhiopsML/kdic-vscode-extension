@@ -20,13 +20,10 @@ import { registerDictionaryCreation } from './dictionary-creation';
 import { createKhiopsServices } from './khiops-services';
 import { registerLanguageFeatures } from './language-features';
 
-/** Registers the language features, the diagnostics and the dictionary creation command. */
+/** Register all resources as subscriptions so VS Code releases them on deactivation. */
 export function activate(context: vscode.ExtensionContext): void {
   const khiops = createKhiopsServices();
   registerLanguageFeatures(context);
   context.subscriptions.push(khiops.output, new DiagnosticsController(khiops));
   registerDictionaryCreation(context, khiops);
 }
-
-/** Registered disposables are released by VS Code; nothing else to clean up. */
-export function deactivate(): void {}

@@ -1,33 +1,31 @@
 /**
- * The command "Create Khiops Dictionary from This File": every user interaction (the file, the header
- * option, the replacement of an existing dictionary, progress and errors). `dictionary-builder.ts`
- * builds the dictionary.
+ * The command "Create Khiops Dictionary from Data": source selection, destination confirmation,
+ * progress and errors. `dictionary-builder.ts` builds the dictionaries.
  */
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { createDictionary, dictionaryPathFor, scenarioPathProblem, type DictionaryCreationResult } from './dictionary-builder';
+import {
+  createDictionaries, dictionaryPathFor, scenarioPathProblem, type DictionaryCreationResult, type Publication,
+} from './dictionary-builder';
 import { findKhiopsBinary } from './khiops-runner';
 import { showErrorWithOutput, type KhiopsServices } from './khiops-services';
 
-interface HeaderChoice extends vscode.QuickPickItem {
-  headerLineUsed: boolean;
-}
-
-const HEADER_CHOICES: HeaderChoice[] = [
-  { label: 'With header', description: 'The first line contains column names.', headerLineUsed: true },
-  { label: 'Without header', description: 'The first line contains data.', headerLineUsed: false },
-];
-
+/** Distinguish a free path from a path we cannot inspect. */
 function isMissing(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT';
 }
 
-/** The data file: the one the menu gives, else the active editor's, else the one the user picks. */
-async function sourceUri(uri?: vscode.Uri): Promise<vscode.Uri | undefined> {
-  if (uri) { return uri; }
-  if (vscode.window.activeTextEditor) { return vscode.window.activeTextEditor.document.uri; }
-  return (await vscode.window.showOpenDialog({ canSelectFiles: true, canSelectFolders: false, canSelectMany: false }))?.[0];
+/** Keep Explorer order; the palette uses the active file or a single-file picker. */
+async function selectedSourceUris(uri?: vscode.Uri, selectedUris: vscode.Uri[] = []): Promise<vscode.Uri[]> {
+  const selected = [...selectedUris];
+  if (uri && !selected.some(source => source.toString() === uri.toString())) { selected.unshift(uri); }
+  if (!selected.length) {
+    const active = vscode.window.activeTextEditor;
+    if (active) { return [active.document.uri]; }
+    return await vscode.window.showOpenDialog({ canSelectFiles: true, canSelectFolders: false, canSelectMany: false }) ?? [];
+  }
+  return [...new Map(selected.map(source => [source.toString(), source])).values()];
 }
 
 /** Whether `source` is a local data file that can be used; if not, tells the user why. */
@@ -75,60 +73,71 @@ async function pathExists(target: string): Promise<boolean> {
   }
 }
 
-/** Whether the destination can be written: it is free, or the user agrees to replace it. */
-async function confirmDestination(destination: string): Promise<boolean> {
-  if (!await pathExists(destination)) { return true; }
+/** A free name grants no permission to replace a file that might appear later. */
+async function confirmDestination(destination: string): Promise<Publication | undefined> {
+  if (!await pathExists(destination)) { return 'exclusive'; }
   const choice = await vscode.window.showWarningMessage(
     `Replace the existing dictionary ${destination}?`, { modal: true }, 'Replace');
-  return choice === 'Replace';
+  return choice === 'Replace' ? 'replace' : undefined;
 }
 
-/** Tells the user why the creation failed, with the first Khiops error, and logs the whole Khiops output. */
-async function reportFailure(
-  source: string, failure: Extract<DictionaryCreationResult, { ok: false }>, services: KhiopsServices,
-): Promise<void> {
-  services.output.appendLine(`[Khiops] Dictionary creation failed for ${source}:`);
-  services.output.appendLine(failure.output || failure.reason);
-
-  const [first, ...others] = failure.errors;
-  const detail = first === undefined ? failure.reason
-    : others.length ? `${first} (${others.length} more in the output)` : first;
-  await showErrorWithOutput(services, `Khiops could not create the dictionary: ${detail}`);
+/** Show a single summary, keeping each source's full output and any assembly failure available. */
+async function reportFailures(result: DictionaryCreationResult, services: KhiopsServices): Promise<void> {
+  const details: string[] = [];
+  for (const { source, reason, output } of result.failures) {
+    services.output.appendLine(`[Khiops] Dictionary creation failed for ${source}: ${reason}`);
+    if (output) { services.output.appendLine(output); }
+    details.push(`${path.basename(source)}: ${reason}`);
+  }
+  if (!result.ok) {
+    services.output.appendLine(`[Khiops] Dictionary creation failed: ${result.reason}`);
+    if (result.output) { services.output.appendLine(result.output); }
+    details.unshift(result.reason);
+  }
+  const message = result.ok ? 'Some sources were skipped' : 'Khiops could not create the dictionary';
+  await showErrorWithOutput(services, `${message}: ${details.join('; ')}`);
 }
 
-/** The whole command, from the choice of the data file to the opening of the new dictionary. */
-async function createFromFile(uri: vscode.Uri | undefined, services: KhiopsServices): Promise<void> {
-  const source = await sourceUri(uri);
-  if (!source || !await isUsableSource(source)) { return; }
+/** Confirm once before probing Khiops and only open a published result. */
+async function createFromSelection(sources: vscode.Uri[], services: KhiopsServices): Promise<void> {
+  if (!sources.length) { return; }
+  for (const source of sources) {
+    if (!await isUsableSource(source)) { return; }
+  }
 
-  const destination = dictionaryPathFor(source.fsPath);
-  const pathProblem = scenarioPathProblem(source.fsPath, destination);
+  const sourcePaths = sources.map(source => source.fsPath);
+  const batch = sources.length > 1;
+  const destination = batch ? path.join(path.dirname(sourcePaths[0]), 'dictionary.kdic') : dictionaryPathFor(sourcePaths[0]);
+  const pathProblem = scenarioPathProblem(...sourcePaths, destination);
   if (pathProblem) {
     await vscode.window.showErrorMessage(pathProblem);
     return;
   }
 
-  const binary = await findBinary(source, services);
+  const binary = await findBinary(sources[0], services);
   if (!binary) { return; }
 
-  const header = await vscode.window.showQuickPick(HEADER_CHOICES, {
-    title: 'Does the data file have a header?',
-    placeHolder: 'Choose how Khiops should interpret the first line',
-  });
-  if (!header || !await confirmDestination(destination)) { return; }
+  const publication = await confirmDestination(destination);
+  if (!publication) { return; }
 
   const result = await vscode.window.withProgress({
     location: vscode.ProgressLocation.Notification,
-    title: `Creating dictionary from ${path.basename(source.fsPath)}`,
+    title: `Creating dictionary from ${batch ? `${sources.length} files` : path.basename(sourcePaths[0])}`,
     cancellable: false,
-  }, async () => {
+  }, async progress => {
     await services.checkVersion(binary);
-    return createDictionary(binary, source.fsPath, destination, header.headerLineUsed, services.trace);
+    return createDictionaries({
+      binary,
+      sources: sourcePaths,
+      destination,
+      publication,
+      trace: services.trace,
+      onSourceStarted: batch ? source => progress.report({ message: `Creating dictionary from ${path.basename(source)}` }) : undefined,
+    });
   });
-  if (!result.ok) {
-    await reportFailure(source.fsPath, result, services);
-    return;
-  }
+
+  if (!result.ok || result.failures.length) { await reportFailures(result, services); }
+  if (!result.ok) { return; }
 
   const document = await vscode.workspace.openTextDocument(vscode.Uri.file(destination));
   await vscode.window.showTextDocument(document);
@@ -136,9 +145,10 @@ async function createFromFile(uri: vscode.Uri | undefined, services: KhiopsServi
 
 /** Registers the user-initiated dictionary creation command. */
 export function registerDictionaryCreation(context: vscode.ExtensionContext, services: KhiopsServices): void {
-  context.subscriptions.push(vscode.commands.registerCommand('kdic.createDictionaryFromFile', async (uri?: vscode.Uri) => {
+  context.subscriptions.push(vscode.commands.registerCommand(
+    'kdic.createDictionaryFromFile', async (uri?: vscode.Uri, selectedUris?: vscode.Uri[]) => {
     try {
-      await createFromFile(uri, services);
+      await createFromSelection(await selectedSourceUris(uri, selectedUris), services);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       services.output.appendLine(`[Khiops] Dictionary creation failed: ${message}`);

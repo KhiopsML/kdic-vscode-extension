@@ -1,8 +1,7 @@
-'use strict';
-
 // Optional end-to-end tests on a directory of real .kdic files, run inside a real VS Code with the
 // packaged extension installed: set KDIC_VSCODE_CORPUS to the directory (see "Tests in a VS Code host"
 // in README.md). The files of the directory are only read: they are never saved.
+'use strict';
 
 const assert = require('assert');
 const fs = require('fs');
@@ -12,11 +11,9 @@ const vscode = require('vscode');
 const out = path.join(__dirname, '..', '..', 'out');
 const { validate } = require(path.join(out, 'validator.js'));
 const { KdicTextDocument } = require(path.join(out, 'kdic-text-document.js'));
-const { DERIVATION_RULES } = require(path.join(out, 'derivation-rules.js'));
-const { buildRuleMaps } = require(path.join(out, 'rule-maps.js'));
+const { RULE_MAPS } = require(path.join(out, 'rule-maps.js'));
 const { findKhiopsBinary, runKhiops } = require(path.join(out, 'khiops-runner.js'));
 
-const RULES = buildRuleMaps(DERIVATION_RULES);
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 // VS Code may close a document that no editor shows within a few hundred milliseconds, and the extension
 // then clears its diagnostics: each file is checked on its own, right after it is opened. It counts as
@@ -40,7 +37,7 @@ const describe = d => `${d.line + 1}:${d.col + 1}-${d.endCol + 1} ${d.severity =
 /** What the built-in validator reports for the text of a file; none for a file with isolated carriage returns. */
 function expectedDiagnostics(text) {
   if (/\r(?!\n)/.test(text)) { return []; }
-  return validate(new KdicTextDocument(text.replace(/^\uFEFF/, '')), RULES).map(describe).sort();
+  return validate(new KdicTextDocument(text.replace(/^\uFEFF/, '')), RULE_MAPS).map(describe).sort();
 }
 
 /** What VS Code shows for a document: the built-in diagnostics of the extension. */
@@ -129,14 +126,15 @@ async function findAcceptedDictionary(files, binary) {
     const text = fs.readFileSync(file, 'utf8');
     if (!text.includes(' = ') && !/\t=\s/.test(text)) { continue; }
     if (expectedDiagnostics(text).length || /\r/.test(text)) { continue; }
-    const output = await runKhiops(binary, file, () => {});
-    if (output !== undefined && !/error\s*:/.test(output)) { return { file, text }; }
+    const result = await runKhiops(binary, file, () => { });
+    if (result.verdict === 'unknown') { throw new Error(`${file}: ${result.reason}`); }
+    if (result.verdict === 'accepts') { return { file, text }; }
   }
   return undefined;
 }
 
 async function testRealKhiops(directory, fixturesDirectory) {
-  const binary = findKhiopsBinary('', () => {});
+  const binary = findKhiopsBinary('', () => { });
   if (!binary) { console.log('INFO real Khiops: no Khiops binary found, native validation not tested'); return; }
 
   const config = vscode.workspace.getConfiguration('kdic');

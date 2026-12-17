@@ -8,6 +8,11 @@
         "outDir": "./out",
         "rootDir": "./src",
         "strict": true,
+        "noUnusedLocals": true,
+        "noUnusedParameters": true,
+        "allowUnreachableCode": false,
+        "noImplicitReturns": true,
+        "noFallthroughCasesInSwitch": true,
         "sourceMap": true,
         "esModuleInterop": true,
         "skipLibCheck": true

@@ -25,8 +25,9 @@ previous ones. A change is not done when it works: it is done when the code is *
   Once a change works, reread the modules it touched, and the neighbours that now do something similar, as a
   whole: merge layers that became redundant, delete what no longer applies (code, comments, docs, tests of removed
   behavior). A pure simplification keeps the behavior: unit tests and corpus check pass unchanged.
-- **Keep the stack flat.** Archive an OpenSpec change (`/opsx:archive`) once it is implemented and committed, so that
-  `openspec/specs/` is the one description of the behavior and `openspec/changes/` holds only work in progress.
+- **Keep the stack flat.** After implementation and verification, archive the OpenSpec change (`/opsx:archive`)
+  before committing. Sync its delta into `openspec/specs/`, then commit the implementation, updated main spec, and
+  archived change together so the code and its specification are versioned in the same commit.
 - **Keep the docs in step.** Add, split or remove a module: update the module table here and in `README.md`.
 
 ## Architecture
@@ -37,33 +38,36 @@ the smoke-test CLI load directly from `out/`.
 | Module | Role |
 |---|---|
 | `src/extension.ts` | `activate()`: registers the language features, diagnostics controller and dictionary creation *(vscode)* |
-| `src/language-features.ts` | Completion and hover providers *(vscode)* |
+| `src/language-features.ts` | Completion, hover and document-formatting providers *(vscode)* |
 | `src/diagnostics-controller.ts` | Built-in diagnostics while editing, native Khiops diagnostics on save *(vscode)* |
 | `src/carriage-returns.ts` | Detects files holding isolated `\r`, for which built-in diagnostics are off *(imports vscode)* |
 | `src/dictionary-creation.ts` | Command UI for creating a dictionary from a data file *(vscode)* |
 | `src/khiops-services.ts` | `KhiopsServices` (the `Khiops` output channel, debug traces, the version check) shared by the features that run Khiops, and `showErrorWithOutput()` *(vscode)* |
-| `src/dictionary-builder.ts` | Builds the Khiops creation scenario and safely publishes the result |
+| `src/dictionary-builder.ts` | Generates private outputs, checks batches with Khiops and publishes once under the original replacement decision |
 | `src/kdic-text-document.ts` | `KdicTextDocument`: plain text with a line index (`KdicDocument`; used by tests, the CLI and Khiops-output parsing) |
 | `src/derivation-rules.ts` | `DERIVATION_RULES`: ~300 built-in rules (completion, hover, type checking) |
 | `src/date-time-formats.ts` | `formatsOf()`, `isValidFormat()`: the date, time, timestamp and timestamp-tz formats Khiops documents |
 | `src/language-data.ts` | `KEYWORDS`, `NATIVE_TYPES`, `ADVANCED_TYPES`, `METADATA_KEYS`, `MISSING_VALUE` (completion, hover) |
 | `src/rule-maps.ts` | `buildRuleMaps()`, and `RULE_MAPS` of the built-in rules: parameter-type, return-type, operand-scope and output (`:` target names) maps |
-| `src/kdic-syntax.ts` | `KDIC_TYPES`, `FORMAT_METADATA_KEYS`, identifier/metadata regex sources, `stripLineComments`, `maskQuoted`, `extractDictionaryNames` |
+| `src/kdic-syntax.ts` | `KDIC_TYPES`, `FORMAT_METADATA_KEYS`, identifier and string encoding helpers |
 | `src/kdic-lexer.ts` | `tokenizeKdic()`: tokens with offsets, comments and quote state |
-| `src/completion-context.ts` | Cursor context for completion (comment? derivation? inside a dictionary? on a metadata key? which type does the open rule call expect? the operand being typed and its leading dots) |
-| `src/operand-completion.ts` | `operandVariablesAt()`: the variables and variable blocks an operand can name, from the text and an offset (no `vscode`). Scans the whole text, so `language-features.ts` skips it above `MAX_ANALYZED_CHARS` |
+| `src/syntax/` | `scan-document.ts`, `metadata.ts`, `structure.ts`: declaration and derivation ranges; `call-tree.ts`: on-demand operand and output parsing |
+| `src/semantics/` | `call-scopes.ts` resolves input and output scopes; `operand-site.ts` locates the active operand |
+| `src/kdic-formatter.ts` | `formatKdic()`: lossless KDIC whitespace formatting (no `vscode`) |
+| `src/completion-context.ts` | Line-local triggers, partial words and leading dots; no whole-document scan above `MAX_ANALYZED_CHARS` |
+| `src/operand-completion.ts` | Key variables and the names an input or output site can use, from the request's shared analysis |
 | `src/validator.ts` | `validate(document, rules, cursorLine?)`: runs the checks listed at its top, returns `KdicDiagnostic[]` |
 | `src/validation/*.ts` | The individual checks (below) |
 | `src/khiops-runner.ts` | Finds the Khiops binary, runs it (`execKhiopsProcess`, batch scenarios in a temporary directory) and runs it on a dictionary file |
 | `src/khiops-version.ts` | `KHIOPS_REFERENCE_VERSION`, `readKhiopsVersion()` (`-v`), `versionWarning()` |
-| `src/khiops-validation.ts` | Turns Khiops output into `{ line, message }` locations |
+| `src/khiops-validation.ts` | Classifies native outcomes and locates errors in the saved text |
 
 Syntax highlighting is declarative (`syntaxes/kdic.tmLanguage.json`); snippets are in
 `snippets/kdic.code-snippets`; language configuration in `language-configuration.json`.
 
 ### Built-in validation pipeline (`validator.ts`)
 
-`validate()` tokenizes once, then runs ten checks in order, each a focused function of `src/validation/`.
+`validate()` uses a single syntax scan and runs the checks in `src/validation/`.
 The ordered list, with what each check reports, is at the top of `src/validator.ts`: keep it there, and
 up to date when a check is added, moved or removed.
 
@@ -71,11 +75,11 @@ Every rule of `variable-blocks.ts`, `relations.ts` and the name checks was measu
 was written (a dictionary that Khiops accepts must give no error here). To keep that true, run the corpus scan
 (`--update-expected` lists the files with an error that Khiops accepts; it must stay empty) after changing a check.
 
-`diagnostics.ts` holds `KdicDocument`, `KdicDiagnostic`, `Severity` and the `DiagnosticCollector`
+`diagnostics.ts` holds `KdicDiagnostic`, `Severity` and the `DiagnosticCollector`
 the checks report to. All diagnostics are published with `source = 'kdic'`.
 
-`structure.ts` builds the structure (`StructureScanner`) that most checks read; `scan-document.ts` builds it
-without checking anything, for the code that only needs what a document declares (completion, Khiops output).
+`scan-document.ts` assembles one revision's tokens, metadata and structure (`StructureScanner` in `structure.ts`)
+for validation, completion, formatting and native error location. Only validation publishes its syntax issues.
 
 `rule-calls.ts` and variable completion share three modules, so that both resolve an operand the same way:
 `call-tree.ts` (parser of a call, which can also read a call left open at the cursor, and the target names after the
@@ -96,10 +100,12 @@ the operand at an offset, used by `operand-completion.ts`).
   document, once it has been checked and validated, and only if built-in validation found
   no *error* (warnings do not block). Runs are serialized; the result of a run on an outdated
   version is discarded.
-- If no Khiops binary is found, built-in diagnostics remain the fallback.
-- Dictionary creation is available from the Explorer, editor tab and Command Palette; it asks whether
-  the data has a header, uses `kdic.khiopsPath` independently of validation settings, and reports
-  errors in a notification, with failed run output in the shared `Khiops` output channel.
+- A current inconclusive check warns without clearing prior native diagnostics. If no Khiops
+  binary is found, built-in diagnostics remain the fallback.
+- Dictionary creation is available from the Explorer, editor tab and Command Palette; its batch
+  scenario uses Khiops's Detect File Format action to infer each source's header and separator,
+  uses `kdic.khiopsPath` independently of validation settings, and reports errors in a notification
+  with failed run output in the shared `Khiops` output channel.
 - `khiops-services.ts` shares an in-flight version-check cache between both features, once per resolved
   executable path per activation. Before an eligible batch run, `readKhiopsVersion()` invokes `-v`
   with a five-second timeout and compares the full version with `KHIOPS_REFERENCE_VERSION`

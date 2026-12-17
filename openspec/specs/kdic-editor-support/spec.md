@@ -7,7 +7,7 @@ Provide editing assistance for Khiops dictionary files in VS Code without requir
 ## Scope and verification
 
 - Highlighting and completion are editing aids, not proof that text is valid Khiops. Language reference: [Khiops dictionary files](https://khiops.org/api-docs/kdic/dictionary-files/).
-- `scripts/completion-context-test.js`, `scripts/operand-completion-test.js` and `scripts/completion-test.js` cover the completion context, the variables an operand can name, and provider results with a VS Code mock; `scripts/vscode-host-tests/` checks completion and hover in a real VS Code. Highlighting, snippets, and visual theme rendering have no automated tests.
+- `scripts/completion-context-test.js`, `scripts/operand-completion-test.js` and `scripts/completion-test.js` cover the completion context, the variables an operand can name, and provider results with a VS Code mock; `scripts/kdic-formatter-test.js` and `scripts/kdic-formatting-provider-test.js` cover lossless formatting and its VS Code provider. `scripts/vscode-host-tests/` checks completion and hover in a real VS Code. Highlighting, snippets, and visual theme rendering have no automated tests.
 
 ## Requirements
 
@@ -30,12 +30,13 @@ The extension SHALL offer completion items according to the current document pos
 - **THEN** the provider offers `Unused`, native and advanced types, and the registered derivation rules
 
 #### Scenario: Derivation context
-- **WHEN** completion is requested inside a block after an unquoted assignment `=` on the current line, excluding recognized metadata and comments
+- **WHEN** completion is requested inside a block after an unquoted assignment `=` on the current line, excluding recognized metadata or a comment, and outside an operand or output name
 - **THEN** the provider offers the registered derivation rules rather than type and `Unused` entries
 
 #### Scenario: Relation target
 - **WHEN** completion is requested immediately after `Entity(` or `Table(`, allowing whitespace
-- **THEN** the provider offers dictionary names found in the current document, excluding commented-out declarations
+- **THEN** the provider offers actual dictionary names from the current document, excluding apparent declarations in comments, strings, metadata values and quoted identifiers
+- **AND** selecting a name such as `Order Lines` inserts it between backquotes, with any internal backquotes doubled
 
 #### Scenario: Comment marker
 - **WHEN** the current line prefix contains an unquoted `//` comment marker, including after quoted text containing `//`
@@ -73,14 +74,14 @@ The provider is also triggered by typing `<`.
 
 #### Scenario: Variables as operands
 - **WHEN** completion is requested where an operand starts in a call of a known rule (right after `(` or `,`, or after the scope operator `.`), in a derivation, outside comments and quoted text
-- **THEN** the provider also offers the variables of the dictionary Khiops resolves that operand in: every variable of the dictionary, including those declared below and those marked `Unused`, except the variable whose derivation is being written
-- **AND** the variable blocks of that dictionary, named by the `Name` after their closing `}`, are offered too, with the detail `Block`
+- **THEN** the provider offers compatible variables of the dictionary Khiops resolves that operand in, including those declared below and those marked `Unused`, except the variable whose derivation is being written
+- **AND** compatible variable blocks of that dictionary, named by the `Name` after their closing `}`, are offered with the detail `Block`
 - **AND** the operands of a table or entity rule documented as secondary (aggregations, `TableSelection`, `GetValue*`, `GetBlock*`) get the variables of the dictionary the first operand's `Table(X)` or `Entity(X)` points to, while the others get those of the current dictionary
 - **AND** each `.` before the operand goes one scope up, as in a derivation; more dots than scopes offers no variable
-- **AND** the variables of the type the rule expects at that position (a block, where a block is expected) come first; the others are still offered, since the rule may be overloaded or its signature incomplete
+- **AND** known incompatible variables, blocks and nested rule results are omitted rather than ranked lower; an `any` input does not filter by type
 - **AND** a name that must be written between backquotes is inserted with them; when the opening backquote was typed, the name replaces it and the closing one VS Code added
 - **WHEN** the rule is not registered, its first operand does not resolve to a dictionary declared exactly once in the file, or the position is not the start of an operand
-- **THEN** no variable is offered
+- **THEN** no variable is offered for an unresolved operand scope
 - **WHEN** the user has typed a `.` that is not before a name (after a name, a quote or a number)
 - **THEN** nothing is offered
 
@@ -143,12 +144,14 @@ The extension SHALL suggest operands from the dictionary in which each documente
 - **THEN** suggestions come from the corresponding source-table dictionary or dictionaries, not an unrelated dictionary
 
 #### Scenario: Output mapping
-- **WHEN** completion is requested for an output name after `:` in a supported instance-building rule
-- **THEN** suggestions come from the target dictionary declared by the containing `Entity` or `Table` variable
+- **WHEN** completion is requested after `:` or a subsequent output comma in a supported instance-building rule
+- **THEN** the provider offers only target variables from the dictionary declared by the containing `Entity` or `Table` variable or its designated mapped relation
+- **AND** it does not offer source operands, blocks, derivation rules or `#Missing` in place of target names
 
 #### Scenario: Unresolved source or target dictionary
 - **WHEN** the dictionary for a source operand or output mapping cannot be determined unambiguously
 - **THEN** the extension offers no variable suggestions for that operand
+- **AND** at an unresolved output name it does not fall back to the rule catalogue
 
 ### Requirement: Snippets and editing configuration
 The extension SHALL contribute KDIC snippets and language editing configuration.
@@ -164,6 +167,91 @@ The extension SHALL contribute KDIC snippets and language editing configuration.
 #### Scenario: Comment and bracket support
 - **WHEN** VS Code applies the KDIC language configuration
 - **THEN** it uses `//` for line comments and provides the configured bracket, auto-closing, and indentation behavior
+
+### Requirement: Format KDIC documents
+The extension SHALL format a `.kdic` document through VS Code's Format Document action, using `tabSize` for indentation width and spaces for indentation regardless of `insertSpaces`, without requiring Khiops or another formatter.
+
+#### Scenario: Format a dictionary
+- **WHEN** the user requests Format Document for a `.kdic` file
+- **THEN** dictionary bodies are indented one editor indentation level and dictionary braces remain at the outer level
+- **AND** variable types are aligned within each dictionary or variable block, whether or not a declaration has the `Unused` prefix
+- **AND** both variable-block braces align with the surrounding variable types
+- **AND** member declarations reserve space for `Unused ` one editor indentation level past the braces, even when no member uses the prefix
+- **AND** horizontal spacing is normalized around declarations, assignments, commas, and metadata without reordering declarations
+
+#### Scenario: Format an already formatted document
+- **WHEN** the user requests Format Document on a document that already follows the formatter's layout
+- **THEN** the document text remains unchanged
+
+#### Scenario: Use spaces with either editor indentation style
+- **WHEN** the user's editor settings specify tabs or spaces and a tab size
+- **THEN** the formatter emits spaces for indentation and uses the configured tab size to determine indentation width
+
+#### Scenario: Wrap an overlong derivation
+- **WHEN** a derivation of a variable not declared as `Structure(...)` exceeds the configured maximum line length and has safe operand boundaries
+- **THEN** formatting adds line breaks at operand separators as needed to meet the configured threshold without changing token order or spelling
+- **AND** continuation operands align under the first operand of their call
+- **AND** formatting does not insert a line break after `=`
+
+#### Scenario: Leave technical structures unwrapped
+- **WHEN** a derivation belongs to a variable declared as `Structure(...)`
+- **THEN** formatting does not wrap it, even when it exceeds the configured maximum line length
+
+#### Scenario: Leave indivisible operands intact
+- **WHEN** an operand cannot be split at an operand boundary without changing KDIC tokens
+- **THEN** formatting leaves that operand intact even if its line remains longer than the configured maximum
+
+#### Scenario: Configure the maximum line length
+- **WHEN** the user does not configure a maximum line length
+- **THEN** the formatter uses a default of 120 columns
+- **WHEN** the user configures a maximum line length
+- **THEN** the formatter uses that value as the wrapping threshold
+
+### Requirement: Preserve KDIC text and comments
+Formatting SHALL preserve the order and spelling of all non-whitespace KDIC tokens and comments, and SHALL preserve comment order and association with their declarations or containing block while allowing blank lines to be inserted before leading comment groups.
+
+#### Scenario: Preserve labels and comments
+- **WHEN** a dictionary contains leading comments, a variable has a trailing label, or a block contains internal comments
+- **THEN** formatting preserves the comment text, order, and association while allowing indentation and blank lines before leading comment groups to change
+
+#### Scenario: Preserve derivation layout
+- **WHEN** a derivation already spans multiple lines or contains nested rule calls
+- **THEN** formatting preserves all existing line breaks and adds new ones only at safe operand boundaries as needed
+- **AND** existing continuation operands align under the first operand of their call
+- **AND** formatting does not reorder or change the spelling of any derivation token
+
+#### Scenario: Align and separate leading comment groups
+- **WHEN** one or more consecutive `//` comment-only lines appear inside a dictionary or variable block
+- **THEN** each `//` aligns with the variable types at that nesting level, not with the optional `Unused` prefix
+- **AND** formatting ensures one blank line before the group, without adding another if one is already present
+- **AND** formatting does not split the group or insert a blank line between it and the declaration or closing brace it precedes
+- **AND** trailing comments on declarations are not treated as leading comment groups
+
+### Requirement: Format incomplete documents safely
+Formatting SHALL NOT require the document to pass built-in or native validation, and SHALL avoid changing text when dictionary or variable-block boundaries cannot be determined reliably.
+
+#### Scenario: Incomplete declaration
+- **WHEN** a document contains an incomplete declaration or derivation but its dictionary and variable-block boundaries are balanced
+- **THEN** the formatter still formats the unambiguous document structure
+
+#### Scenario: Ambiguous block structure
+- **WHEN** unmatched braces make dictionary or variable-block nesting ambiguous
+- **THEN** the formatter returns no edits for the document
+
+#### Scenario: Isolated carriage return
+- **WHEN** the underlying `.kdic` file contains an isolated carriage return that VS Code represents as a line break
+- **THEN** the formatter returns no edits for the document
+
+### Requirement: Stable layout after wrapping
+Formatting SHALL align nested continuation operands to their final positions on the first invocation, without introducing built-in errors merely by wrapping a valid declaration.
+
+#### Scenario: Outer break moves a nested call
+- **WHEN** a width of 45 and tab size of 4 cause `Numerical x = Sum(12345678, Product(1,` followed by `2));` inside a dictionary to wrap before `Product`
+- **THEN** the `2` aligns under the `1` of `Product` in the resulting text and a second format request produces no edits
+
+#### Scenario: Shared declaration line
+- **WHEN** a long derivation follows another declaration on the same line and the formatter wraps that derivation
+- **THEN** the built-in validator does not report a new trailing-content error and a second format request produces no edits
 
 ## Known limitations
 

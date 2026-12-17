@@ -1,7 +1,6 @@
-'use strict';
-
 // End-to-end tests run inside a real VS Code with the extension installed or loaded from source
 // (see "Tests in a VS Code host" in README.md).
+'use strict';
 
 const assert = require('assert');
 const fs = require('fs');
@@ -81,6 +80,23 @@ async function testPlainFile(directory) {
 
   await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
   console.log('PASS plain file: diagnostics, completion, hover, edits, save and external changes');
+}
+
+/** The registered provider offers target names rather than inputs or rules after the output separator. */
+async function testOutputCompletion(directory) {
+  const fixture = path.join(directory, 'outputs.kdic');
+  const prefix = 'Dictionary D {\n Numerical source;\n Entity(Result) x = BuildEntity(source, source : ';
+  fs.writeFileSync(fixture, prefix + 'first, second);\n};\nDictionary Result { Numerical first; Numerical second; };');
+  const document = await open(fixture);
+  for (const offset of [prefix.length, prefix.length + 'first, '.length]) {
+    const result = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider',
+      document.uri, document.positionAt(offset));
+    const items = result.items.filter(item => item.kind === vscode.CompletionItemKind.Variable);
+    assert.deepStrictEqual(items.map(item => item.label).sort(), ['first', 'second']);
+    assert.ok(!result.items.some(item => ['Sum', 'source', '#Missing'].includes(item.label)));
+  }
+  await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+  console.log('PASS instance-building output completion');
 }
 
 // ─────────────────────────── A file with an isolated carriage return ───────────────────────────
@@ -234,19 +250,16 @@ printf '%s' ${quote(dictionary)} > "$target"
   // Each extension receives its own API object; mock only this extension's prompts.
   const api = require('module').createRequire(path.join(extension.extensionPath, 'out', 'extension.js'))('vscode');
   const original = {
-    showQuickPick: api.window.showQuickPick,
     showOpenDialog: api.window.showOpenDialog,
     showWarningMessage: api.window.showWarningMessage,
     showErrorMessage: api.window.showErrorMessage,
   };
-  let header = true;
   let selectedFile;
   let confirmations = 0;
   const errors = [];
   const command = (...args) => vscode.commands.executeCommand('kdic.createDictionaryFromFile', ...args);
   const scenario = () => fs.readFileSync(scenarioFile, 'utf8');
   try {
-    api.window.showQuickPick = async choices => choices.find(choice => choice.headerLineUsed === header);
     api.window.showOpenDialog = async () => selectedFile ? [vscode.Uri.file(selectedFile)] : undefined;
     api.window.showWarningMessage = async () => { confirmations++; return undefined; };
     api.window.showErrorMessage = async message => { errors.push(message); return undefined; };
@@ -259,30 +272,28 @@ printf '%s' ${quote(dictionary)} > "$target"
     assert.strictEqual(fs.readFileSync(destination(one), 'utf8'), dictionary);
     assert.strictEqual(vscode.window.activeTextEditor.document.uri.fsPath, destination(one));
     assert.ok(scenario().includes(`DatabaseName ${one}\n`));
-    assert.match(scenario(), /HeaderLineUsed true\n/);
+    assert.ok(scenario().includes('SourceDataTable.DatabaseSpec.Data.DatabaseFormatDetector.DetectFileFormat'));
     await pause(500);
     assert.deepStrictEqual(diagnostics(vscode.Uri.file(destination(one))), []);
 
     await open(two);
-    header = false;
     await command();
     assert.strictEqual(fs.readFileSync(destination(two), 'utf8'), dictionary);
     assert.strictEqual(vscode.window.activeTextEditor.document.uri.fsPath, destination(two));
     assert.ok(scenario().includes(`DatabaseName ${two}\n`));
-    assert.match(scenario(), /HeaderLineUsed false\n/);
+    assert.ok(scenario().includes('SourceDataTable.DatabaseSpec.Data.DatabaseFormatDetector.DetectFileFormat'));
 
     fs.unlinkSync(scenarioFile);
-    header = undefined;
+    const confirmationsBeforeDecline = confirmations;
     await command(vscode.Uri.file(one));
-    assert.strictEqual(confirmations, 0, 'Cancelling the header choice prompted for overwrite');
+    assert.strictEqual(confirmations, confirmationsBeforeDecline + 1, 'Existing destination was not confirmed');
     assert.strictEqual(fs.readFileSync(destination(one), 'utf8'), dictionary);
-    assert.ok(!fs.existsSync(scenarioFile), 'Cancelling the header choice ran Khiops');
+    assert.ok(!fs.existsSync(scenarioFile), 'Declining overwrite ran Khiops');
 
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
     assert.strictEqual(vscode.window.activeTextEditor, undefined);
     await command();
     assert.ok(!fs.existsSync(scenarioFile), 'Cancelling the file picker ran Khiops');
-    header = true;
     await command(vscode.Uri.parse('untitled:ineligible'));
     await command(vscode.Uri.file(destination(one)));
     assert.strictEqual(errors.length, 2);
@@ -301,7 +312,7 @@ printf '%s' ${quote(dictionary)} > "$target"
     assert.strictEqual(fs.readFileSync(destination(rejected), 'utf8'), dictionary);
     assert.strictEqual(vscode.window.activeTextEditor.document.uri.fsPath, destination(rejected));
     assert.strictEqual(errors.length, 3, 'Successful creation reported an error');
-    console.log('PASS dictionary creation: context URI, active file, picker, headers, cancellation and errors');
+    console.log('PASS dictionary creation: context URI, active file, picker, automatic format detection and errors');
   } finally {
     Object.assign(api.window, original);
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
@@ -340,6 +351,7 @@ exports.run = async function run() {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'kdic-host-fixtures-'));
   try {
     await testPlainFile(directory);
+    await testOutputCompletion(directory);
     await testIsolatedCarriageReturn(directory);
     await testNativeValidation(directory);
     await testDictionaryCreation(directory, extension);

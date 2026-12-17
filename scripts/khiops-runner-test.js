@@ -6,6 +6,24 @@ const cp = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { classifyKhiopsRun } = require('../out/khiops-validation');
+
+for (const [name, error, output, verdict] of [
+  ['setup', new Error('scenario unavailable'), '', 'unknown'],
+  ['missing binary', { code: 'ENOENT' }, '', 'unknown'],
+  ['timeout', { killed: true, code: 1 }, 'error : partial', 'unknown'],
+  ['interruption', { signal: 'SIGTERM' }, 'error : partial', 'unknown'],
+  ['truncated', { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' }, 'error : partial', 'unknown'],
+  ['nonzero', { code: 1 }, 'no parser diagnostic', 'unknown'],
+  ['rejection', null, 'Khiops.log\terror : invalid dictionary', 'rejects'],
+  ['nonzero rejection', { code: 1 }, 'error : invalid dictionary', 'rejects'],
+  ['empty success', null, '', 'accepts'],
+]) {
+  const result = classifyKhiopsRun({ error, output });
+  assert.strictEqual(result.verdict, verdict, name);
+  assert.strictEqual(result.output, output);
+  assert.strictEqual(result.error, error);
+}
 
 async function main() {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'kdic-runner-test-'));
@@ -16,6 +34,19 @@ async function main() {
   const error = new Error('mock failure');
   let invocation;
   try {
+    const { runKhiops } = require(runnerPath);
+    const missing = await runKhiops(path.join(directory, 'absent'), 'input.kdic', () => {});
+    assert.strictEqual(missing.verdict, 'unknown');
+    assert.strictEqual(missing.error.code, 'ENOENT');
+    const makeTemp = fs.mkdtempSync;
+    try {
+      fs.mkdtempSync = () => { throw new Error('cannot create scenario'); };
+      const setup = await runKhiops('mock', 'input.kdic', () => {});
+      assert.strictEqual(setup.verdict, 'unknown');
+      assert.match(setup.reason, /cannot create scenario/);
+    } finally {
+      fs.mkdtempSync = makeTemp;
+    }
     cp.execFile = (binary, args, options, callback) => {
       invocation = { binary, args, options };
       callback(error, 'Khiops.log\terror : mock error\n', 'stderr\n');

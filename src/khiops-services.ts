@@ -32,6 +32,13 @@ export async function showErrorWithOutput({ output }: KhiopsServices, message: s
   if (await vscode.window.showErrorMessage(message, 'Show Output') === 'Show Output') { output.show(); }
 }
 
+/** An advisory must not keep the next operation waiting for the user to dismiss it. */
+export function warnWithOutput(output: vscode.OutputChannel, message: string): void {
+  void vscode.window.showWarningMessage(message, 'Show Output').then(choice => {
+    if (choice === 'Show Output') { output.show(); }
+  }, error => output.appendLine(`[Khiops] Unable to show warning: ${String(error)}`));
+}
+
 /** A version check that reads each executable's version once, however many operations ask for it at the same time. */
 function createVersionCheck(output: vscode.OutputChannel, trace: Trace): KhiopsVersionCheck {
   const checks = new Map<string, Promise<void>>();
@@ -46,10 +53,7 @@ function createVersionCheck(output: vscode.OutputChannel, trace: Trace): KhiopsV
       output.appendLine(result.reason);
       output.appendLine(result.output || 'No version output captured.');
     }
-    // The warning is not awaited: the operation goes on while it is displayed.
-    void vscode.window.showWarningMessage(warning, 'Show Output').then(choice => {
-      if (choice === 'Show Output') { output.show(); }
-    }, error => output.appendLine(`[Khiops] Unable to show version warning: ${String(error)}`));
+    warnWithOutput(output, warning);
   };
 
   return binary => {

@@ -135,6 +135,11 @@ When a Khiops binary is available, the extension can run native Khiops parsing d
 
 Built-in diagnostics are produced while editing and Khiops runs on an eligible save only when the built-in validator reports no errors. Built-in warnings do not prevent the native run.
 
+A completed check clears native errors only if Khiops reports none. A failed launch, interruption,
+timeout or unexplained failing exit instead warns and preserves the last native diagnostics.
+**Show Output** gives the reason even with debug traces off. Obsolete results are discarded.
+The corpus updater records inconclusive runs as `unknown`, never as acceptance.
+
 Configuration settings:
 
 - `kdic.enableKhiopsValidation` (`true` by default): enable or disable native Khiops checks

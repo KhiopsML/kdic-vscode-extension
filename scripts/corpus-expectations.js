@@ -6,8 +6,6 @@
 const fs = require('fs');
 
 const ERROR = 0; // Severity.Error
-// The Khiops runner gives up after 30 s: a run that long says nothing about the file.
-const KHIOPS_GIVE_UP_MS = 29_000;
 
 const ABOUT = 'Known diagnostics of the corpus given to scripts/smoke-test.js, by path relative to it. '
   + '"khiops" tells whether the Khiops binary itself accepts or rejects the file ("unknown" when it could not be run); '
@@ -93,12 +91,4 @@ function saveExpected(file, files) {
   fs.writeFileSync(file, `${JSON.stringify({ about: ABOUT, files }, null, 2)}\n`);
 }
 
-/** 'accepts' or 'rejects' for a dictionary file, 'unknown' if Khiops could not be started or took too long. */
-async function khiopsVerdict(runKhiops, binary, file) {
-  const started = Date.now();
-  const output = await runKhiops(binary, file, () => {});
-  if (output === undefined || Date.now() - started >= KHIOPS_GIVE_UP_MS) { return 'unknown'; }
-  return /error\s*:/i.test(output) ? 'rejects' : 'accepts';
-}
-
-module.exports = { formatDiagnostic, loadExpected, compare, hasDifferences, printDifferences, buildEntries, saveExpected, khiopsVerdict };
+module.exports = { formatDiagnostic, loadExpected, compare, hasDifferences, printDifferences, buildEntries, saveExpected };

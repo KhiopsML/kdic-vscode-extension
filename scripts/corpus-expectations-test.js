@@ -7,6 +7,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const expectations = require('./corpus-expectations');
+const { classifyKhiopsRun } = require('../out/khiops-validation');
 
 const { compare, hasDifferences, buildEntries } = expectations;
 
@@ -35,6 +36,18 @@ assert.deepStrictEqual(compare(expected, new Map([['a.kdic', ['1:1 error x']]]),
 
 // ── buildEntries: verdicts and notes are kept, new files are asked, other corpora's entries survive ──────────────
 (async () => {
+  const checks = new Map([
+    ['setup', { error: new Error('no scenario'), output: '' }],
+    ['missing', { error: { code: 'ENOENT' }, output: '' }],
+    ['timeout', { error: { killed: true }, output: 'error : partial' }],
+    ['unexplained', { error: { code: 2 }, output: '' }],
+    ['rejected', { error: null, output: 'error : invalid dictionary' }],
+    ['clean', { error: null, output: '' }],
+  ]);
+  const files = new Map([...checks.keys()].map(file => [file, ['1:1 warning test']]));
+  const recorded = await buildEntries({}, files, new Set(files.keys()), async file => classifyKhiopsRun(checks.get(file)).verdict);
+  assert.deepStrictEqual([...checks.keys()].map(file => recorded[file].khiops),
+    ['unknown', 'unknown', 'unknown', 'unknown', 'rejects', 'accepts']);
   const asked = [];
   const entries = await buildEntries(
     { ...expected, 'a.kdic': { khiops: 'rejects', note: 'on purpose', diagnostics: ['old'] } },

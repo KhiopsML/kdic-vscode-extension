@@ -129,8 +129,9 @@ async function findAcceptedDictionary(files, binary) {
     const text = fs.readFileSync(file, 'utf8');
     if (!text.includes(' = ') && !/\t=\s/.test(text)) { continue; }
     if (expectedDiagnostics(text).length || /\r/.test(text)) { continue; }
-    const output = await runKhiops(binary, file, () => {});
-    if (output !== undefined && !/error\s*:/.test(output)) { return { file, text }; }
+    const result = await runKhiops(binary, file, () => {});
+    if (result.verdict === 'unknown') { throw new Error(`${file}: ${result.reason}`); }
+    if (result.verdict === 'accepts') { return { file, text }; }
   }
   return undefined;
 }

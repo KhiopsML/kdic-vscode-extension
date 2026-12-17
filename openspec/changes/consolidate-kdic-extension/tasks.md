@@ -56,9 +56,9 @@ The main sequence is 1 -> 2 -> 3 -> 4, then 5 and 6. Packages 7 and 8 are indepe
 
 ## 8. Distinguish rejection from failure to run (independent, urgent)
 
-- [ ] 8.1 Add cases in `scripts/khiops-runner-test.js` and `scripts/corpus-expectations-test.js` for setup failure, missing executable, timeout, unexplained nonzero exit, error at exit zero and clean empty output. Verify the first four are inconclusive, not accepted.
-- [ ] 8.2 Preserve and classify the native result in the existing runner and output parser. Update the diagnostics controller, corpus verdicts and host fixture selector together. Remove the elapsed-time guess; verify the two suites above and `scripts/khiops-validation-test.js` pass, including new and retained corpus entries.
-- [ ] 8.3 Extend the VS Code host tests to cover rejection, failed recheck, recovery and stale failures. Verify a current failure warns with debug off, does not clear prior diagnostics as a success, and does not block the next save. Update the READMEs and correct the native spec's obsolete limitations on failures and configuration changes.
+- [x] 8.1 Add cases in `scripts/khiops-runner-test.js` and `scripts/corpus-expectations-test.js` for setup failure, missing executable, timeout, unexplained nonzero exit, error at exit zero and clean empty output. Verify the first four are inconclusive, not accepted.
+- [x] 8.2 Preserve and classify the native result in the existing runner and output parser. Update the diagnostics controller, corpus verdicts and host fixture selector together. Remove the elapsed-time guess; verify the two suites above and `scripts/khiops-validation-test.js` pass, including new and retained corpus entries.
+- [x] 8.3 Extend the VS Code host tests to cover rejection, failed recheck, recovery and stale failures. Verify a current failure warns with debug off, does not clear prior diagnostics as a success, and does not block the next save. Update the READMEs and correct the native spec's obsolete limitations on failures and configuration changes.
 
 ## 9. Check combined creation before publishing (requires 7 and 8)
 
@@ -122,3 +122,5 @@ The main sequence is 1 -> 2 -> 3 -> 4, then 5 and 6. Packages 7 and 8 are indepe
 6: Nested `2` initially moved from column 47 to 37 on a second pass, now 37 on the first pass. All suites passed. Same machine and inputs: 24k edited 43.9x faster; 8k to 16k ratio 2.15 vs 3.71. Validation 0.203 / 15.016 ms; completion 0.116 / 14.024 / 14.628 / 0.039 ms.
 
 7: Both command paths previously overwrote and opened the competing file. Both now preserve the bytes and report the conflict. Real concurrent publication on macOS produced one complete winner and one EEXIST. Both dictionary suites passed. Windows and filesystems without hard links were not exercised.
+
+8: A missing executable formerly returned `accepts` in the corpus updater. Runner, native parser, corpus and version tests passed, including actual ENOENT and simulated setup failure. Source-only VS Code host passed with debug off, including preserved diagnostics, a successful save before warning dismissal, and stale failures after edits, disablement and path changes.

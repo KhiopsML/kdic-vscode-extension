@@ -4,6 +4,7 @@
  * Free of any VS Code dependency.
  */
 import { tokenName, type KdicToken } from './kdic-lexer';
+import type { KhiopsProcessResult } from './khiops-runner';
 import { RULE_MAPS } from './rule-maps';
 import { parseCall } from './validation/call-tree';
 import {
@@ -19,9 +20,7 @@ export interface KhiopsErrorLocation {
 }
 
 /** `error : … Line 7 : Missing ';'` — Khiops names the line itself. */
-const ERROR_WITH_LINE = /error\s*:\s*.*?Line\s+(\d+)\s*:\s*(.+)$/;
-/** Any other `error : message` line. */
-const ERROR = /error\s*:\s*(.+)$/;
+const ERROR_WITH_LINE = /\bLine\s+(\d+)\s*:\s*(.+)$/;
 const PROCESS_ERROR = /^\s*(?:Khiops\.log\s+)?(?:fatal\s+)?error\s*:\s*(.+)$/i;
 /** Summary lines that repeat errors already reported individually. */
 const SUMMARY = /Errors detected during parsing|Read cancelled/i;
@@ -31,6 +30,25 @@ export function khiopsErrorMessages(output: string): string[] {
   return output.split(/\r?\n/)
     .map(line => PROCESS_ERROR.exec(line)?.[1].trim())
     .filter((message): message is string => Boolean(message));
+}
+
+/** A completed rejection can exit zero; an interrupted run cannot give a trustworthy verdict. */
+export type KhiopsCheck = KhiopsProcessResult & (
+  | { verdict: 'accepts' }
+  | { verdict: 'rejects'; errors: string[] }
+  | { verdict: 'unknown'; reason: string }
+);
+
+/** Preserve output and process status even when scenario setup or the launch itself failed. */
+export function classifyKhiopsRun(run: KhiopsProcessResult): KhiopsCheck {
+  const { error, output } = run;
+  if (error && (error.killed || error.signal || typeof error.code !== 'number')) {
+    return { ...run, verdict: 'unknown', reason: `Khiops could not complete: ${error.message}` };
+  }
+  const errors = khiopsErrorMessages(output);
+  if (errors.length) { return { ...run, verdict: 'rejects', errors }; }
+  if (error) { return { ...run, verdict: 'unknown', reason: `Khiops exited unsuccessfully: ${error.message}` }; }
+  return { ...run, verdict: 'accepts' };
 }
 
 /*
@@ -148,15 +166,14 @@ function locateByName(message: string, locator: ErrorLocator): number | undefine
 export function parseKhiopsErrorLocations(output: string, documentText: string): KhiopsErrorLocation[] {
   const locations: KhiopsErrorLocation[] = [];
   const locator = new ErrorLocator(documentText);
-  for (const outputLine of output.split(/\r?\n/)) {
-    const withLine = ERROR_WITH_LINE.exec(outputLine);
+  for (const message of khiopsErrorMessages(output)) {
+    const withLine = ERROR_WITH_LINE.exec(message);
     if (withLine) {
       locations.push({ line: Math.max(0, Number.parseInt(withLine[1], 10) - 1), message: withLine[2].trim() });
       continue;
     }
 
-    const message = ERROR.exec(outputLine)?.[1].trim();
-    if (!message || SUMMARY.test(message)) { continue; }
+    if (SUMMARY.test(message)) { continue; }
     locations.push({ line: locateByName(message, locator) ?? 0, message });
   }
   return locations;

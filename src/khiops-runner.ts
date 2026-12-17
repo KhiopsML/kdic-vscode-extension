@@ -8,6 +8,7 @@ import * as cp from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { classifyKhiopsRun, type KhiopsCheck } from './khiops-validation';
 
 /** Receives debug messages (a no-op unless the user enabled debug traces). */
 export type Trace = (message: string) => void;
@@ -142,17 +143,15 @@ export async function execKhiops(
   return { output, error };
 }
 
-/**
- * Lets Khiops parse a dictionary file and returns everything it printed.
- * Resolves to `undefined` when the run could not even be set up (no temporary scenario file).
- */
-export async function runKhiops(binary: string, dictionaryPath: string, trace: Trace): Promise<string | undefined> {
+/** Loads a dictionary once, retaining the native status and treating setup failures as inconclusive. */
+export async function runKhiops(binary: string, dictionaryPath: string, trace: Trace): Promise<KhiopsCheck> {
   trace(`[Khiops] Dictionary: ${dictionaryPath}`);
   try {
-    return await withTemporaryDirectory(os.tmpdir(), 'kdic-check-', async directory =>
-      (await execKhiops(binary, directory, buildCheckScenario(dictionaryPath), RUN_TIMEOUT_MS, trace)).output);
+    const run = await withTemporaryDirectory(os.tmpdir(), 'kdic-check-', directory =>
+      execKhiops(binary, directory, buildCheckScenario(dictionaryPath), RUN_TIMEOUT_MS, trace));
+    return classifyKhiopsRun(run);
   } catch (error) {
     trace(`[Khiops] Could not run Khiops: ${String(error)}`);
-    return undefined;
+    return classifyKhiopsRun({ error: error instanceof Error ? error : new Error(String(error)), output: '' });
   }
 }

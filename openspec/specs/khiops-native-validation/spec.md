@@ -7,7 +7,7 @@ Provide diagnostics from the native Khiops parser alongside the built-in KDIC di
 ## Scope and verification
 
 - Khiops is the authority for complete semantic validation. Language reference: [Khiops dictionary files](https://khiops.org/api-docs/kdic/dictionary-files/).
-- `scripts/khiops-validation-test.js` covers the parsing of Khiops output. The save-time behavior (gating on built-in errors, serialized runs, stale documents, settings changes) is covered by `scripts/vscode-host-tests/`, which uses a mock Khiops executable. With `KDIC_VSCODE_CORPUS` set, the host tests also run the real Khiops on fixtures, to check that the errors for unknown variables land on the lines that use them and that a dictionary Khiops accepts clears them. Process failures, timeouts, and unusual paths are not covered.
+- `scripts/khiops-validation-test.js` covers native error location. Runner tests cover setup, launch, interruption, timeout and exit status. The VS Code host suite exercises save gates, failed rechecks, stale results and recovery with a mock executable. With `KDIC_VSCODE_CORPUS` set it also checks real Khiops error locations and acceptance.
 
 ## Requirements
 
@@ -111,7 +111,5 @@ The extension SHALL write native-validation trace messages to the Khiops output 
 
 ## Known limitations
 
-- Binary discovery checks existence, not successful execution. A process failure is traced only when debugging is enabled; parsed output can be empty, and the native diagnostic collection can then be cleared.
-- A failure to write the temporary scenario file ends that run without a user-visible error.
-- After a settings change, built-in diagnostics are revalidated immediately but native validation runs only on the next eligible save.
+- Changing native validation settings refreshes binary discovery, not built-in diagnostics. A new native check waits for the next eligible save.
 - If an auto-save has no recorded save reason, it is not skipped even when `kdic.runKhiopsOnAutoSave` is false.

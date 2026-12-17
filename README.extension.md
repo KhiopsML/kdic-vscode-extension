@@ -63,6 +63,9 @@ Automatic discovery uses the following paths:
 
 Built-in diagnostics are produced while editing and Khiops runs on an eligible save only when the built-in validator reports no errors. Built-in warnings do not prevent the native run.
 
+If a check cannot complete, the extension warns without clearing earlier native diagnostics.
+Use **Show Output** for details even with debugging off. The next eligible save tries again.
+
 Every Khiops invocation sets `_KHIOPS_SERIAL_NO_MPI=true` to avoid initializing MPI.
 
 ### Runtime Version Check

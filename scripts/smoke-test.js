@@ -146,7 +146,9 @@ async function updateExpectedFile() {
   const verdictOf = async file => {
     if (!binary) { return 'unknown'; }
     process.stdout.write(`\rAsking Khiops… ${++asked}`);
-    return expectations.khiopsVerdict(runKhiops, binary, path.join(targetDir, file));
+    const result = await runKhiops(binary, path.join(targetDir, file), () => {});
+    if (result.verdict === 'unknown') { console.warn(`\n${file}: ${result.reason}`); }
+    return result.verdict;
   };
   const entries = await expectations.buildEntries(previous, actual, scanned, verdictOf);
   expectations.saveExpected(updateFile, entries);

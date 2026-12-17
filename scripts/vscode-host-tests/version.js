@@ -26,7 +26,8 @@ exports.run = async function(directory, extension, captured, { open, edit, waitF
   const count = file => fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').length : 0;
   const mock = (name, version, status = 0) => {
     const binary = path.join(directory, `version-${name}`);
-    files.push(binary, binary + '.probes', binary + '.runs', binary + '.wait', binary + '.done');
+    files.push(binary, binary + '.probes', binary + '.runs', binary + '.wait', binary + '.done',
+      binary + '.fail', binary + '.clean', binary + '.hold');
     fs.writeFileSync(binary, `#!/bin/sh
 if [ "$1" = "-v" ]; then
   printf 'probe\\n' >> ${quote(binary + '.probes')}
@@ -39,6 +40,12 @@ printf 'batch\\n' >> ${quote(binary + '.runs')}
 if grep -q '^BuildClassDef$' "$3"; then
   target=$(sed -n 's/^ClassFileName //p' "$3")
   printf '%s' ${quote(dictionary)} > "$target"
+elif [ -f ${quote(binary + '.fail')} ]; then
+  while [ -f ${quote(binary + '.hold')} ]; do sleep 0.05; done
+  printf 'inconclusive native run\\n' >&2
+  exit 2
+elif [ -f ${quote(binary + '.clean')} ]; then
+  exit 0
 else
   printf 'error : mock validation completed\\n'
 fi
@@ -96,6 +103,47 @@ fi
     await validate(binary);
     await create();
     assert.strictEqual(count(binary + '.probes'), 1, 'Version check was not shared or cached');
+  };
+  /** A real process failure is not a new dictionary verdict, even at the same file path. */
+  const checkFailures = async alternate => {
+    const binary = mock('outcomes', '11.0.2');
+    const before = warnings.length;
+    const native = () => vscode.languages.getDiagnostics(document.uri).filter(d => d.source === 'khiops');
+    await select(binary);
+    await nativeEnabled(true);
+    await validate(binary);
+    fs.writeFileSync(binary + '.fail', '');
+    await save();
+    await waitFor(() => warnings.length === before + 1, 'No warning on failed recheck');
+    assert.match(warnings[before], /validation could not complete/);
+    assert.ok(captured.lines.some(line => line.includes('inconclusive native run')));
+    assert.deepStrictEqual(native().map(d => d.message), ['mock validation completed']);
+    fs.unlinkSync(binary + '.fail');
+    fs.writeFileSync(binary + '.clean', '');
+    await save();
+    await waitFor(() => count(binary + '.runs') === 3 && !native().length, 'Pending warning blocked recovery');
+
+    for (const change of ['edit', 'disable', 'path']) {
+      await select(binary);
+      await nativeEnabled(true);
+      const runs = count(binary + '.runs');
+      fs.writeFileSync(binary + '.fail', '');
+      fs.writeFileSync(binary + '.hold', '');
+      await save();
+      await waitFor(() => count(binary + '.runs') === runs + 1, 'Delayed check did not start');
+      if (change === 'edit') { await edit(document.uri, 0, 0, '// edited\n'); }
+      else if (change === 'disable') { await nativeEnabled(false); }
+      else { await select(alternate); }
+      fs.unlinkSync(binary + '.hold');
+      fs.unlinkSync(binary + '.fail');
+      await select(binary);
+      await nativeEnabled(true);
+      await save();
+      await waitFor(() => count(binary + '.runs') === runs + 2, 'Native queue stopped');
+      assert.strictEqual(warnings.length, before + 1, `Stale failure warned after ${change}`);
+      assert.deepStrictEqual(native(), []);
+    }
+    console.log('PASS native outcomes: rejection, failure with debugging off, recovery and stale failures');
   };
   try {
     api.window.showWarningMessage = (message, ...actions) => {
@@ -187,7 +235,9 @@ fi
       assert.deepStrictEqual(errors, []);
       console.log('PASS real Khiops: 11.0.3-a.0, reference 11.0.2, one advisory warning and two successful creations');
     }
+    await checkFailures(matching);
   } finally {
+    for (const file of files.filter(file => file.endsWith('.hold') && fs.existsSync(file))) { fs.unlinkSync(file); }
     for (const dismiss of dismissals) { dismiss(undefined); }
     Object.assign(api.window, original);
     await nativeEnabled(false);

@@ -1,6 +1,5 @@
 /** Finds the metadata tags (`<key>`, `<key=value>`) of a document and reports the malformed ones. */
 import type { KdicToken } from '../kdic-lexer';
-import type { KdicDocument } from './diagnostics';
 import type { SyntaxIssue } from './scan-document';
 
 /** A well-formed metadata tag: `<key>`, `<key=number>` or `<key="string">`. */
@@ -17,10 +16,6 @@ export interface MetadataTag {
 export interface MetadataInfo {
   /** Indices, in the significant-token list, of the tokens that belong to a tag. */
   tokenIndices: Set<number>;
-  /** Source offsets of each tag, from `<` to its last token. */
-  ranges: Array<{ start: number; end: number }>;
-  /** Lines touched by a tag. */
-  lines: Set<number>;
   /** The tags that are well-formed; malformed ones are reported by `scanMetadata` and left out. */
   tags: MetadataTag[];
   /** The same tags by the index of their `<`. */
@@ -34,8 +29,8 @@ const TAG_TERMINATORS = ['>', '<', ';', '{', '}'];
  * Locates every metadata tag and reports malformed ones.
  * A valid tag is `<key>`, `<key=number>` or `<key="string">`.
  */
-export function scanMetadata(tokens: readonly KdicToken[], document: KdicDocument, issues: SyntaxIssue[]): MetadataInfo {
-  const info: MetadataInfo = { tokenIndices: new Set(), ranges: [], lines: new Set(), tags: [], tagByStart: new Map() };
+export function scanMetadata(tokens: readonly KdicToken[], issues: SyntaxIssue[]): MetadataInfo {
+  const info: MetadataInfo = { tokenIndices: new Set(), tags: [], tagByStart: new Map() };
 
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index];
@@ -70,12 +65,6 @@ export function scanMetadata(tokens: readonly KdicToken[], document: KdicDocumen
     }
 
     const last = closed ? end : end - 1;
-    const endOffset = tokens[Math.max(index, last)].end;
-    info.ranges.push({ start: token.start, end: endOffset });
-    const lastLine = document.positionAt(endOffset).line;
-    for (let line = document.positionAt(token.start).line; line <= lastLine; line++) {
-      info.lines.add(line);
-    }
     for (let cursor = index; cursor <= last; cursor++) { info.tokenIndices.add(cursor); }
     index = last;
   }

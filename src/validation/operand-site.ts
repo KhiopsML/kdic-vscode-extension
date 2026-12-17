@@ -9,7 +9,7 @@ import {
   targetDictionaryScope, type Scope,
 } from './call-scopes';
 import { isSymbol, parseCall, type Argument, type RuleCall } from './call-tree';
-import type { BlockTail, Declaration, Structure } from './structure';
+import type { VariableBlock, Declaration, Structure } from './structure';
 
 /** What is known of an operand being typed. */
 export interface OperandSite {
@@ -18,7 +18,7 @@ export interface OperandSite {
   /** Where the variables the operand can name are declared, when that is known. */
   scope: Scope | undefined;
   /** The variable or block whose derivation is being written, which that derivation cannot use. */
-  defined?: Declaration | BlockTail;
+  defined?: Declaration | VariableBlock;
 }
 
 /** The call that an argument leaves open, with the number of dots it is written behind. */

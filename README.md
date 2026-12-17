@@ -81,7 +81,7 @@ Real-time diagnostics for derivation rule calls, including the calls nested in o
   > `Sum(Revenue, MissingVar)` → warning on `MissingVar` (likely typo)
 - **Key field not Categorical**: every field listed in a dictionary's key must be declared `Categorical`.
   > `Numerical id;` in a `Dictionary Foo (id)` → error on `Numerical`
-- **Unknown dictionary reference**: `Table(X)` or `Entity(X)` where dictionary `X` is not declared anywhere in the file.
+- **Unknown dictionary reference**: `Table(X)` or `Entity(X)` without a matching dictionary header. Headers may come later; quoted text, metadata and comments do not declare dictionaries.
   > `Table(Burbu) vehicles;` → error on `Burbu`
 - **Word after a variable name**: a second word where `;` is expected. Any word, a keyword included, is a valid name, so the error is on the second one.
   > ``Date Categorical `DAT_DEB_ENG` ;`` → error on `DAT_DEB_ENG`
@@ -108,7 +108,7 @@ Operands of a table or entity rule are checked in the dictionary they are resolv
 
 Real-time diagnostics for structural grammar issues:
 
-- **(Error)** Non-comment, non-metadata content after `;`
+- **(Error)** Stray text after `;` that does not start another statement
 - **(Error)** Missing `;` at the end of a complete variable declaration
 - **(Error)** Missing `;` after the closing `}` of a dictionary block
 - **(Error)** Unclosed, unmatched, or incorrectly nested braces, parentheses, and external-key brackets
@@ -116,7 +116,9 @@ Real-time diagnostics for structural grammar issues:
 - **(Error)** Invalid variable-block members or closing declarations
 - **(Warning)** Lines that do not match any known kdic grammar pattern — use `//` to mark non-kdic content
 
-Allowed after `;`: metadata annotations `<key>`, `<key=value>`, `<key="value">` and `//` comments.
+Metadata annotations, `//` comments and a following declaration are allowed after `;`. A declaration can
+continue on later lines. Spaces around `=` in `<VarKey = 1>` are optional. The closing `}` of a variable
+block can touch its name or precede it on a separate line, and the block derivation can span lines.
 
 VS Code turns every carriage return of a file into a line break in the editor, whereas Khiops only treats `\n` as one: an isolated `\r` inside quoted text is legal in a `.kdic` file. For such a file the editor text no longer matches the file, so the built-in diagnostics are turned off for it and the native Khiops check is the one to rely on. Saving rewrites the file with ordinary line breaks, and built-in diagnostics resume.
 
@@ -292,13 +294,16 @@ Published reference: [Khiops dictionary documentation](https://khiops.org/api-do
 ['Root'] 'Dictionary' <name> ['(' <key-fields> ')'] [<metadata>]
 '{'
     ['//' <comment>]*
-    [ <variable> ]*
+    [ <variable> | <variable-block> ]*
     ['//' <internal-comment>]*
 '};'
 
 // Variable
 ['//' <comment>]*
 ['Unused'] <type> <name> ['[' <join-key> ']'] ['=' <derivation>] ';' [<metadata>] ['//' <label>]
+
+// Variable block (each member carries a VarKey)
+'{' <member>+ '}' <name> ['=' <derivation>] ';' [<metadata>]
 
 // Metadata (one or more, space-separated)
 <key>  |  <key=value>  |  <key="value">

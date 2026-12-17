@@ -1,6 +1,6 @@
 /**
  * The structure of a document, built by one walk over its tokens: its dictionaries (header, declarations,
- * variable blocks) and the lines they cover. The checks that follow read this structure instead of the tokens.
+ * variable blocks) and their boundaries in the significant-token list.
  */
 import { isNameToken, tokenName, type KdicToken } from '../kdic-lexer';
 import { isKdicType } from '../kdic-syntax';
@@ -32,17 +32,26 @@ export interface Declaration {
   endIndex?: number;
 }
 
-/** The `} Name [= rule] ;` tail of a variable block, which names the block as a whole. */
-export interface BlockTail {
-  name: KdicToken;
-  /** Name without backticks. */
-  nameText: string;
+/** A variable block, retained even before the `} Name [= rule] ;` tail is complete. */
+export interface VariableBlock {
+  openIndex: number;
+  closeIndex?: number;
+  name?: KdicToken;
+  nameText?: string;
   /** The variables declared inside the block. */
   members: Declaration[];
   /** Index of the `=` of the derivation, if any. */
   equalsIndex?: number;
-  /** Index of the `;` that ends the tail: the block's metadata tags follow it. */
+  /** Index of `;`, or the exclusive boundary of a tail whose terminator is missing. */
   endIndex?: number;
+}
+
+/** Only named blocks can participate in name resolution. */
+export type BlockTail = VariableBlock & { name: KdicToken; nameText: string };
+
+/** Whether the token immediately following the closing brace names the block. */
+export function isNamedBlock(block: VariableBlock): block is BlockTail {
+  return block.name !== undefined;
 }
 
 /** The parsed `Root Dictionary Name (key, …)` header of a dictionary. */
@@ -68,19 +77,15 @@ export interface Dictionary {
   closeIndex: number;
   /** Every declaration of the block, including those of nested variable blocks. */
   declarations: Declaration[];
-  /** The variable blocks of the dictionary, by the tail that names them. */
-  blocks: BlockTail[];
+  /** Variable blocks in source order, including incomplete ones. */
+  blocks: VariableBlock[];
 }
 
 /** What the token scan learns about the document's overall shape. */
 export interface Structure {
   dictionaries: Dictionary[];
-  /** Lines covered by a declaration that ends with `;`. */
-  declarationLines: Set<number>;
-  /** Lines whose statement starts with a word that is not a type: already reported as an error. */
-  rejectedLines: Set<number>;
-  /** Lines holding the `;` that follows a dictionary's closing brace. */
-  terminatorLines: Set<number>;
+  /** Statement starts already rejected for an invalid type or name, not unknown source text. */
+  rejected: Set<KdicToken>;
 }
 
 /** The dictionaries of the file by name, in document order: a name declared twice has several. */
@@ -88,7 +93,11 @@ export function dictionariesByName(structure: Structure): Map<string, Dictionary
   const byName = new Map<string, Dictionary[]>();
   for (const dictionary of structure.dictionaries) {
     const name = dictionary.header.name;
-    if (name) { byName.set(tokenName(name), [...(byName.get(tokenName(name)) ?? []), dictionary]); }
+    if (!isNameToken(name)) { continue; }
+    const key = tokenName(name);
+    const previous = byName.get(key);
+    if (previous) { previous.push(dictionary); }
+    else { byName.set(key, [dictionary]); }
   }
   return byName;
 }
@@ -203,16 +212,14 @@ function wordAfterName(next: KdicToken | undefined): KdicToken | undefined {
 
 /**
  * Walks the significant tokens once and builds the document's structure: dictionaries, their declarations,
- * the variable blocks, and the lines they cover.
+ * the variable blocks, and the token ranges they cover.
  *
  * It follows the braces (a dictionary is at depth 1, a variable block at depth 2) and, inside them, the
  * statements: a declaration is `[Unused] Type name [= rule] ;`. Along the way it reports a missing `;`
  * after a declaration or after a dictionary's closing brace, and invalid variable names.
  */
 class StructureScanner {
-  private readonly structure: Structure = {
-    dictionaries: [], declarationLines: new Set(), terminatorLines: new Set(), rejectedLines: new Set(),
-  };
+  private readonly structure: Structure = { dictionaries: [], rejected: new Set() };
 
   private braceDepth = 0;
   /** Open `(` / `[` of the current statement: separators inside them do not end a declaration. */
@@ -226,12 +233,8 @@ class StructureScanner {
   /** The declaration being read, until its `;` or the start of the next declaration. */
   private pending: Declaration | undefined;
 
-  /** The variables declared in the variable block being read, which its tail takes over. */
-  private blockMembers: Declaration[] = [];
-  /** Set right after a variable block's `}`: its `Name [= rule] ;` tail is not a declaration. */
-  private afterBlockClose = false;
-  /** The tail being read after a variable block's `}`, once its name is seen. */
-  private blockTail: BlockTail | undefined;
+  /** Kept from the opening brace through the terminator of the block's tail. */
+  private block: VariableBlock | undefined;
 
   constructor(
     private readonly tokens: readonly KdicToken[],
@@ -246,6 +249,7 @@ class StructureScanner {
       if (!this.metadata.tokenIndices.has(index)) { this.visit(index); }
     }
     this.endWithoutSemicolon(this.tokens.length);
+    this.endBlockTail(this.tokens.length);
     return this.structure;
   }
 
@@ -265,7 +269,7 @@ class StructureScanner {
 
     if (symbol === '=') { this.visitEquals(index); }
     else if (symbol === ';') { this.visitSemicolon(index); }
-    else if (this.afterBlockClose) { this.visitBlockTail(token); }
+    else if (this.block?.closeIndex !== undefined) { this.visitBlockTail(index); }
     else { this.visitStatementToken(index); }
   }
 
@@ -284,9 +288,14 @@ class StructureScanner {
 
   /** A `{` opens a dictionary (depth 1) or a variable block inside one (depth 2). */
   private openBrace(index: number): void {
+    this.endBlockTail(index);
+    this.endWithoutSemicolon(index);
     if (this.braceDepth === 0) { this.openDictionary(index); }
     this.braceDepth++;
-    if (this.braceDepth === 2) { this.blockMembers = []; }
+    if (this.braceDepth === 2) {
+      this.block = { openIndex: index, members: [] };
+      this.dictionary!.blocks.push(this.block);
+    }
     this.statementStart = true;
     this.groupDepth = 0;
   }
@@ -307,9 +316,12 @@ class StructureScanner {
   /** A `}` ends the declaration being read, then the variable block (depth 2) or the dictionary (depth 1). */
   private closeBrace(index: number): void {
     this.endWithoutSemicolon(index);
-    if (this.braceDepth === 1) { this.closeDictionary(index); }
-    this.afterBlockClose = this.braceDepth > 1;
-    this.blockTail = undefined;
+    if (this.braceDepth === 1) {
+      this.endBlockTail(index);
+      this.closeDictionary(index);
+    } else if (this.braceDepth === 2 && this.block) {
+      this.block.closeIndex = index;
+    }
     this.statementStart = false;
     this.braceDepth = Math.max(0, this.braceDepth - 1);
     this.groupDepth = 0;
@@ -321,7 +333,7 @@ class StructureScanner {
     if (next?.text !== ';') {
       const { start, end } = this.tokens[closeIndex];
       this.issues.push({ start, end, message: "Missing ';' after closing brace of dictionary." });
-    } else { this.structure.terminatorLines.add(this.lineOf(next)); }
+    }
     this.dictionary!.closeIndex = closeIndex;
     this.dictionary = undefined;
     this.headerStart = closeIndex + 1;
@@ -332,31 +344,37 @@ class StructureScanner {
   /** The `=` of a derivation: that of the declaration being read, or of a variable block's tail. */
   private visitEquals(index: number): void {
     if (this.pending) { this.pending.equalsIndex = index; }
-    else if (this.blockTail && this.blockTail.equalsIndex === undefined) { this.blockTail.equalsIndex = index; }
+    else if (this.block?.closeIndex !== undefined) { this.block.equalsIndex ??= index; }
   }
 
   /** A `;` ends the declaration being read, or a variable block's tail, and starts a new statement. */
   private visitSemicolon(index: number): void {
-    const semicolon = this.tokens[index];
-    if (this.pending) {
-      this.pending.endIndex = index;
-      const lastLine = this.lineOf(semicolon);
-      for (let line = this.lineOf(this.pending.start); line <= lastLine; line++) {
-        this.structure.declarationLines.add(line);
-      }
-    }
-    if (this.blockTail) { this.blockTail.endIndex = index; }
+    if (this.pending) { this.pending.endIndex = index; }
+    this.endBlockTail(index);
     this.pending = undefined;
-    this.blockTail = undefined;
-    this.afterBlockClose = false;
     this.statementStart = true;
   }
 
-  /** The first name after a variable block's `}` is the name of the block as a whole. */
-  private visitBlockTail(token: KdicToken): void {
-    if (this.blockTail || !isNameLike(token)) { return; }
-    this.blockTail = { name: token, nameText: tokenName(token), members: this.blockMembers };
-    this.dictionary!.blocks.push(this.blockTail);
+  /** A terminator, a new statement or the end of the dictionary ends a closed block's tail. */
+  private endBlockTail(index: number): void {
+    if (this.block?.closeIndex === undefined) { return; }
+    this.block.endIndex = index;
+    this.block = undefined;
+  }
+
+  /** Do not take a derivation's rule or the next declaration for a missing block name. */
+  private visitBlockTail(index: number): void {
+    const block = this.block!;
+    const token = this.tokens[index];
+    if (block.equalsIndex !== undefined) { return; }
+    const head = declarationHeadEnd(this.tokens, index);
+    if (head >= 0 && isNameToken(this.tokens[head])) {
+      this.endBlockTail(index);
+      this.startDeclaration(index, head);
+    } else if (index === block.closeIndex! + 1 && isNameToken(token)) {
+      block.name = token;
+      block.nameText = tokenName(token);
+    }
   }
 
   /** Any other token of a dictionary: where a statement starts, a declaration may start. */
@@ -364,7 +382,7 @@ class StructureScanner {
     if (this.statementStart && !this.pending) {
       this.statementStart = false;
       const rejected = checkStatementStart(this.tokens, index, this.issues);
-      if (rejected) { this.structure.rejectedLines.add(this.lineOf(rejected)); }
+      if (rejected) { this.structure.rejected.add(this.tokens[index]); }
     }
 
     const nameIndex = declarationHeadEnd(this.tokens, index);
@@ -390,6 +408,7 @@ class StructureScanner {
     const token = tokens[index];
     const name = tokens[nameIndex];
     if (!isNameLike(name)) {
+      this.structure.rejected.add(token);
       issues.push({ start: name?.start ?? token.end, end: name?.end ?? token.end + 1, message: 'Invalid variable name.' });
       return;
     }
@@ -403,7 +422,7 @@ class StructureScanner {
     };
     this.pending = declaration;
     this.dictionary!.declarations.push(declaration);
-    if (declaration.inBlock) { this.blockMembers.push(declaration); }
+    if (declaration.inBlock) { this.block!.members.push(declaration); }
 
     if (isInvalidVariableName(name, tokens[nameIndex + 1])) {
       issues.push({ start: name.start, end: name.end, message: 'Invalid variable name.' });

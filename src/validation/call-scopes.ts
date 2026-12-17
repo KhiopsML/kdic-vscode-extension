@@ -8,7 +8,7 @@
 import { tokenName } from '../kdic-lexer';
 import { parameterTypeAt, type RuleMaps } from '../rule-maps';
 import type { Argument, RuleCall } from './call-tree';
-import { dictionariesByName, type BlockTail, type Declaration, type Dictionary, type Structure } from './structure';
+import { dictionariesByName, isNamedBlock, type BlockTail, type Declaration, type Dictionary, type Structure } from './structure';
 
 /** The variables an operand can name, with how a message calls the dictionary that declares them. */
 export interface Scope {
@@ -40,7 +40,7 @@ function scopeOf(dictionary: Dictionary, label: string, context: ScopeContext, p
   if (!names) {
     names = {
       variables: new Map(dictionary.declarations.map(declaration => [declaration.nameText, declaration])),
-      blocks: new Map(dictionary.blocks.map(block => [block.nameText, block])),
+      blocks: new Map(dictionary.blocks.filter(isNamedBlock).map(block => [block.nameText, block])),
     };
     context.names.set(dictionary, names);
   }

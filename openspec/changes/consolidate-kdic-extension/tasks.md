@@ -20,11 +20,11 @@ The main sequence is 1 -> 2 -> 3 -> 4, then 5 and 6. Packages 7 and 8 are indepe
 
 ## 3. Unify declarations, blocks and built-in validation
 
-- [ ] 3.1 Verify spaced `VarKey`, adjacent and multiline block closings, multiline `CopyBlock`, a wrapped second declaration and phantom dictionary references against the installed Khiops. Record both process status and messages. Add regressions and invalid counterexamples to `scripts/validator-test.js`.
-- [ ] 3.2 Use actual headers for relation checks and dictionary-name completion instead of a raw-text inventory. Test comments, strings, metadata and quoted variables, forward and backquoted references, duplicates, ordering and partially typed headers. Remove the redundant extractor once both callers use structural names.
-- [ ] 3.3 Preserve member, closing brace, name and terminator positions for complete and incomplete blocks. Move member and tail checks to structural facts. Verify valid layouts pass and mixed types, individually derived members, malformed keys, unnamed blocks and missing terminators still produce correctly located errors.
-- [ ] 3.4 Distinguish a next declaration from junk after `;` using token boundaries. Retire superseded line patterns, depth tracking, masking and line sets as their last uses disappear. Verify trailing text, malformed declarations and genuinely unknown lines still receive the expected errors or warnings.
-- [ ] 3.5 Update the pipeline and grammar documentation. Run `node scripts/validator-test.js`, the provider tests and the corpus comparison. Investigate every change directly with Khiops; no new error on an accepted dictionary, and no inconclusive run treated as acceptance.
+- [x] 3.1 Verify spaced `VarKey`, adjacent and multiline block closings, multiline `CopyBlock`, a wrapped second declaration and phantom dictionary references against the installed Khiops. Record both process status and messages. Add regressions and invalid counterexamples to `scripts/validator-test.js`.
+- [x] 3.2 Use actual headers for relation checks and dictionary-name completion instead of a raw-text inventory. Test comments, strings, metadata and quoted variables, forward and backquoted references, duplicates, ordering and partially typed headers. Remove the redundant extractor once both callers use structural names.
+- [x] 3.3 Preserve member, closing brace, name and terminator positions for complete and incomplete blocks. Move member and tail checks to structural facts. Verify valid layouts pass and mixed types, individually derived members, malformed keys, unnamed blocks and missing terminators still produce correctly located errors.
+- [x] 3.4 Distinguish a next declaration from junk after `;` using token boundaries. Retire superseded line patterns, depth tracking, masking and line sets as their last uses disappear. Verify trailing text, malformed declarations and genuinely unknown lines still receive the expected errors or warnings.
+- [x] 3.5 Update the pipeline and grammar documentation. Run `node scripts/validator-test.js`, the provider tests and the corpus comparison. Investigate every change directly with Khiops; no new error on an accepted dictionary, and no inconclusive run treated as acceptance.
 
 ## 4. Share derivations, call syntax and scope resolution
 
@@ -101,3 +101,14 @@ The main sequence is 1 -> 2 -> 3 -> 4, then 5 and 6. Packages 7 and 8 are indepe
 | 24k | 1215.726 / 46.321 |
 
 2.3: 13 suites passed, same 65/3,376 with identical diagnostics. Initial validation 0.364 / 34.517 ms; fresh-process comparison against a separate baseline build showed 0.345 / 31.953 vs 0.315–0.338 / 30.691–31.218. Removing repeated line-end lookups yielded 0.373 / 29.874 ms.
+
+3.1: Khiops 11.0.3-a.0 exited **0 in every case**. No output for spaced VarKey, adjacent and split closings, multiline CopyBlock or wrapped second declaration; all five produced built-in errors. The string decoy hid both unknown references from built-in checks. Native primary errors (also followed by parsing cancellation or integrity summaries):
+
+- `Dictionary Phantom used, but not declared`
+- `Type of variable b (Categorical) should be (Numerical), like for the first variable in the block`
+- `Variable a in the block should not have a derivation rule`
+- `Meta-data VarKey (0) should be greater or equal than 1 for variable a in the block`
+- `First variable in the block should be of type Categorical, Numerical or Table`
+- `syntax error` on line 5 (unnamed), line 3 (stray text); `Missing ';'` on line 6 (missing terminator before brace or next declaration); both errors on line 5 (extra word in tail).
+
+3.5: The CLI fixture exposed a duplicate grammar warning for `Categorical 1bad;`. Retaining the rejected statement start fixed it without changing the fixture. All 13 suites passed, including providers. Exact corpus comparison unchanged (65/3,376).

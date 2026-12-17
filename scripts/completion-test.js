@@ -3,6 +3,7 @@
 
 const assert = require('assert');
 const Module = require('module');
+const { KdicTextDocument } = require('../out/kdic-text-document');
 
 let completionProvider;
 let hoverProvider;
@@ -53,12 +54,11 @@ function completionItems(prefix, before = 'Dictionary Main\n{\n', after = '\n};'
   const lines = text.split('\n');
   const line = before.split('\n').length - 1;
   const position = new Position(line, prefix.length);
-  const document = {
-    lineCount: lines.length,
+  const document = Object.assign(new KdicTextDocument(text), {
     lineAt: arg => ({ text: lines[typeof arg === 'number' ? arg : arg.line] }),
     offsetAt: pos => lines.slice(0, pos.line).reduce((total, text) => total + text.length + 1, 0) + pos.character,
     getText: range => range ? text.slice(0, before.length + prefix.length) : text,
-  };
+  });
   return completionProvider.provideCompletionItems(document, position);
 }
 
@@ -383,6 +383,12 @@ Dictionary Other { Categorical other; };`;
   }],
   ['relation target', () => {
     assert.deepStrictEqual(completions('Table( ', '// Dictionary Hidden\nDictionary Other {};\nDictionary Main\n{\n'), ['Other', 'Main']);
+    const before = '// Dictionary Hidden\nDictionary First (id,\n{\n Categorical id;\n'
+      + ' Categorical `Dictionary Fake`; <Label="Dictionary Missing">\n Categorical s = CopyC("Dictionary String");\n';
+    for (const prefix of ['Table(', 'Entity( ']) {
+      assert.deepStrictEqual(completions(prefix, before, 'First) t;\n};\nDictionary `A`` B` {};\nDictionary First {};'),
+        ['First', 'A` B']);
+    }
   }],
   ['instance-building rules have completion and hover documentation', () => {
     const items = new Map(completionItems('Categorical x = ').map(item => [item.label, item]));

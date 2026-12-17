@@ -1,9 +1,9 @@
-/** Checks of the variable blocks: the `VarKey` of each member and the default value of the block. */
+/** Checks the members, keys, tail and default values of variable blocks regardless of layout. */
 import type { KdicToken } from '../kdic-lexer';
 import { decodeString } from '../kdic-syntax';
 import type { DiagnosticCollector } from './diagnostics';
 import { tagsAfter, type MetadataInfo, type MetadataTag } from './metadata';
-import type { BlockTail, Structure } from './structure';
+import type { VariableBlock, Structure } from './structure';
 
 /** The largest integer Khiops accepts as a `VarKey`. */
 const MAX_VARKEY = 1_000_000_000;
@@ -18,7 +18,7 @@ function tagsOf(endIndex: number | undefined, tokens: readonly KdicToken[], meta
  * string, of the same kind in the whole block and not used twice. Khiops rejects the dictionary otherwise.
  * A `<VarKey>` without a value is left alone: Khiops reads it in ways that depend on its neighbours.
  */
-function checkVarKeys(block: BlockTail, tokens: readonly KdicToken[], metadata: MetadataInfo, out: DiagnosticCollector): void {
+function checkVarKeys(block: VariableBlock, tokens: readonly KdicToken[], metadata: MetadataInfo, out: DiagnosticCollector): void {
   let kind: 'integer' | 'string' | undefined;
   const owners = new Map<string, string>();
 
@@ -59,7 +59,7 @@ function checkVarKeys(block: BlockTail, tokens: readonly KdicToken[], metadata: 
  * `Categorical` variables is a string, `DefaultCategoricalValue`. Each is rejected on the other kind of block.
  * Blocks of other or mixed types are not checked.
  */
-function checkBlockDefaults(block: BlockTail, tokens: readonly KdicToken[], metadata: MetadataInfo, out: DiagnosticCollector): void {
+function checkBlockDefaults(block: VariableBlock, tokens: readonly KdicToken[], metadata: MetadataInfo, out: DiagnosticCollector): void {
   const types = new Set(block.members.map(member => member.type.text));
   const type = types.size === 1 ? [...types][0] : undefined;
   if (type !== 'Numerical' && type !== 'Categorical') { return; }
@@ -78,7 +78,31 @@ function checkBlockDefaults(block: BlockTail, tokens: readonly KdicToken[], meta
   }
 }
 
-/** Checks the keys and the default values of the variable blocks of every dictionary. */
+/** Member types agree with the first member; only the whole block can have a derivation. */
+function checkMembers(block: VariableBlock, tokens: readonly KdicToken[], out: DiagnosticCollector): void {
+  for (const { type, equalsIndex } of block.members) {
+    if (!['Numerical', 'Categorical', 'Table'].includes(type.text)) {
+      out.atToken(type, 'Variable block members must be Numerical, Categorical, or Table.');
+    } else if (type.text !== block.members[0].type.text) {
+      out.atToken(type, 'Variable block members must all have the same type.');
+    }
+    if (equalsIndex !== undefined) {
+      out.atToken(tokens[equalsIndex], 'Variable block members cannot be derived individually.');
+    }
+  }
+}
+
+/** A closed block needs `Name ;` or `Name = expression ;`, even across line breaks. */
+function checkTail(block: VariableBlock, tokens: readonly KdicToken[], out: DiagnosticCollector): void {
+  const { closeIndex, name, endIndex, equalsIndex } = block;
+  if (closeIndex === undefined) { return; }
+  if (!name || endIndex === undefined || tokens[endIndex]?.text !== ';' || (equalsIndex ?? endIndex) !== closeIndex + 2
+    || (equalsIndex !== undefined && endIndex === equalsIndex + 1)) {
+    out.atToken(tokens[closeIndex], "Variable block must have a name and ';' after its closing brace.");
+  }
+}
+
+/** Checks all variable blocks, even when the tail is not yet named. */
 export function checkVariableBlocks(
   structure: Structure, tokens: readonly KdicToken[], metadata: MetadataInfo, out: DiagnosticCollector,
 ): void {
@@ -86,6 +110,8 @@ export function checkVariableBlocks(
     for (const block of dictionary.blocks) {
       checkVarKeys(block, tokens, metadata, out);
       checkBlockDefaults(block, tokens, metadata, out);
+      checkMembers(block, tokens, out);
+      checkTail(block, tokens, out);
     }
   }
 }

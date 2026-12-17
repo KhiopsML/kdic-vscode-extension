@@ -1,7 +1,7 @@
 /** Checks of each dictionary taken alone: its name, the names of its variables and blocks, its keys and the targets of its relations. */
-import { isNameToken, tokenName, type KdicToken } from '../kdic-lexer';
+import { isNameToken, tokenName } from '../kdic-lexer';
 import type { DiagnosticCollector } from './diagnostics';
-import type { Dictionary, DictionaryHeader, Structure } from './structure';
+import { dictionariesByName, isNamedBlock, type Dictionary, type DictionaryHeader, type Structure } from './structure';
 
 const MAX_NAME_LENGTH = 128;
 
@@ -11,19 +11,9 @@ interface DictionaryScope {
   header: DictionaryHeader;
 }
 
-/**
- * Semantic checks on each dictionary: names, key fields and relation targets.
- *
- * Returns the lines taken by valid dictionary headers, which the line grammar
- * check must not flag.
- */
-export function checkDictionaries(
-  structure: Structure,
-  tokens: readonly KdicToken[],
-  knownDictionaries: ReadonlySet<string>,
-  out: DiagnosticCollector,
-): Set<number> {
-  const headerLines = new Set<number>();
+/** Checks names, key fields and relation targets against actual headers, including later ones. */
+export function checkDictionaries(structure: Structure, out: DiagnosticCollector): void {
+  const knownDictionaries = dictionariesByName(structure);
   const declared = new Set<string>();
   for (const dictionary of structure.dictionaries) {
     const { header } = dictionary;
@@ -32,13 +22,9 @@ export function checkDictionaries(
     checkDictionaryName(scope, declared, out);
     checkNameLengths(scope, out);
     checkDuplicateNames(scope, out);
-    if (header.valid) {
-      collectHeaderLines(scope, tokens[dictionary.openIndex], headerLines, out);
-      checkKeys(scope, out);
-    }
+    if (header.valid) { checkKeys(scope, out); }
     checkRelationTargets(scope, knownDictionaries, out);
   }
-  return headerLines;
 }
 
 /** A name may not start or end with a space (it can still hold some, between backquotes). */
@@ -58,9 +44,10 @@ function checkDictionaryName({ header }: DictionaryScope, declared: Set<string>,
  * the second use is the error. A declaration with a word after its name is already reported, and left out.
  */
 function checkDuplicateNames({ dictionary }: DictionaryScope, out: DiagnosticCollector): void {
+  const blocks = dictionary.blocks.filter(isNamedBlock);
   const names = [
     ...dictionary.declarations.filter(({ wordAfterName }) => !wordAfterName).map(({ name, nameText }) => ({ name, nameText, block: false })),
-    ...dictionary.blocks.map(({ name, nameText }) => ({ name, nameText, block: true })),
+    ...blocks.map(({ name, nameText }) => ({ name, nameText, block: true })),
   ].sort((a, b) => a.name.start - b.name.start);
 
   const usedByBlock = new Map<string, boolean>();
@@ -72,7 +59,7 @@ function checkDuplicateNames({ dictionary }: DictionaryScope, out: DiagnosticCol
     }
     out.atToken(name, `${block ? 'Variable block' : 'Variable'} name '${nameText}' is already used by ${previous ? 'a variable block' : 'a variable'}.`);
   }
-  for (const { name, nameText } of dictionary.blocks) {
+  for (const { name, nameText } of blocks) {
     if (hasEdgeSpace(nameText)) { out.atToken(name, `Variable block name '${nameText}' must not start or end with a space.`); }
   }
 }
@@ -85,15 +72,6 @@ function checkNameLengths({ dictionary, header }: DictionaryScope, out: Diagnost
   }
   if (isNameToken(header.name) && tokenName(header.name).length > MAX_NAME_LENGTH) {
     out.atToken(header.name, `Dictionary name '${tokenName(header.name)}' exceeds the 128-character limit.`);
-  }
-}
-
-/** Records the lines of a valid header, up to the `{` line unless code follows the brace. */
-function collectHeaderLines({ header }: DictionaryScope, brace: KdicToken, lines: Set<number>, out: DiagnosticCollector): void {
-  const bracePosition = out.document.positionAt(brace.start);
-  for (let line = out.lineOf(header.keyword!.start); line <= bracePosition.line; line++) {
-    const afterBrace = out.document.lineAt(line).text.slice(bracePosition.character + 1);
-    if (line !== bracePosition.line || !afterBrace.trim()) { lines.add(line); }
   }
 }
 
@@ -118,7 +96,7 @@ function checkKeys({ dictionary, header }: DictionaryScope, out: DiagnosticColle
 
 /** `Table(X)` and `Entity(X)` must name a dictionary declared in the file, whose name has no space at its ends. */
 function checkRelationTargets(
-  { dictionary }: DictionaryScope, knownDictionaries: ReadonlySet<string>, out: DiagnosticCollector,
+  { dictionary }: DictionaryScope, knownDictionaries: ReadonlyMap<string, Dictionary[]>, out: DiagnosticCollector,
 ): void {
   for (const { relationTarget } of dictionary.declarations) {
     if (!relationTarget) { continue; }

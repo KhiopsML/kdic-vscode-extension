@@ -32,7 +32,7 @@ export function scanDocument(source: string | KdicDocument): ScannedDocument {
   const allTokens = tokenizeKdic(text);
   const tokens = allTokens.filter(token => token.kind !== 'comment');
   const issues: SyntaxIssue[] = [];
-  const metadata = scanMetadata(tokens, document, issues);
+  const metadata = scanMetadata(tokens, issues);
   const structure = scanStructure(tokens, metadata, document, issues);
   return { document, text, allTokens, tokens, metadata, structure, issues };
 }

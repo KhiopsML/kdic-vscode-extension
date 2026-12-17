@@ -10,7 +10,9 @@ import {
 import { DERIVATION_RULES, type DerivationRule } from './derivation-rules';
 import { formatKdic } from './kdic-formatter';
 import { tokenName, tokenizeKdic } from './kdic-lexer';
-import { encodeIdentifier, extractDictionaryNames, FORMAT_METADATA_KEYS } from './kdic-syntax';
+import { encodeIdentifier, FORMAT_METADATA_KEYS } from './kdic-syntax';
+import { scanDocument } from './validation/scan-document';
+import { dictionariesByName } from './validation/structure';
 import { keyVariablesAt, operandVariablesAt, type OperandVariables } from './operand-completion';
 import { isConcreteType, RULE_MAPS } from './rule-maps';
 import {
@@ -74,7 +76,7 @@ function documentLength(document: vscode.TextDocument): number {
 
 /** The dictionaries of the file, for the operand of `Entity(` and `Table(`. */
 function dictionaryNameItems(document: vscode.TextDocument): vscode.CompletionItem[] {
-  return [...extractDictionaryNames(document.getText())].map(name => {
+  return [...dictionariesByName(scanDocument(document).structure).keys()].map(name => {
     const item = new vscode.CompletionItem(name, vscode.CompletionItemKind.Class);
     item.detail = 'dictionary name';
     item.documentation = new vscode.MarkdownString(`Referenced dictionary: **${name}**`);

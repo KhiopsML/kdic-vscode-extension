@@ -15,8 +15,8 @@
  *                       name, a word after a name and a statement that does not start with a type (structure.ts)
  *  4. format metadata — `DateFormat` and co. on a variable of another type, without a string, or with an
  *                       unknown format                                                     (format-metadata.ts)
- *  5. variable blocks — `VarKey` of each member (present, integer 1 to 10⁹ or non-empty string, one kind,
- *                       unique) and the default value of the block                         (variable-blocks.ts)
+ *  5. variable blocks — member types, no individual derivation, named and terminated tail, default value
+ *                       and unique, consistent `VarKey` (integer 1 to 10⁹ or non-empty string) (variable-blocks.ts)
  *  6. constants       — numerical and categorical constants in derivations                (constants.ts)
  *  7. dictionaries    — name lengths, names used twice (variables and blocks), spaces at the end of names,
  *                       dictionaries declared twice, key fields, `Table(X)`/`Entity(X)` targets (dictionaries.ts)
@@ -26,10 +26,8 @@
  *                       (variables, constants, nested calls), each operand checked in the dictionary it is
  *                       resolved in; for the rules that build instances, the target names after `:` (declared,
  *                       typed, as many as the operands) and the rules Khiops rejects as an operand (rule-calls.ts)
- * 10. line grammar    — line by line: variable-block members and closing, content after `;`, unknown lines
- *                       (warning)                                                          (line-grammar.ts)
+ * 10. line grammar    — stray text after `;` and unrecognized lines outside parsed ranges (line-grammar.ts)
  */
-import { extractDictionaryNames, stripLineComments } from './kdic-syntax';
 import type { RuleMaps } from './rule-maps';
 import { checkConstants } from './validation/constants';
 import { checkDelimiters } from './validation/delimiters';
@@ -69,7 +67,8 @@ function reportSyntax(issues: SyntaxIssue[], out: DiagnosticCollector, cursorLin
  */
 export function validate(document: KdicDocument, rules: RuleMaps, cursorLine?: number): KdicDiagnostic[] {
   const out = new DiagnosticCollector(document);
-  const { text, allTokens, tokens, metadata, structure, issues } = scanDocument(document);
+  const scan = scanDocument(document);
+  const { allTokens, tokens, metadata, structure, issues } = scan;
 
   checkDelimiters(allTokens, out);
   reportSyntax(issues, out, cursorLine);
@@ -78,9 +77,9 @@ export function validate(document: KdicDocument, rules: RuleMaps, cursorLine?: n
   checkVariableBlocks(structure, tokens, metadata, out);
   checkConstants(declarations, tokens, metadata, out);
 
-  const headerLines = checkDictionaries(structure, tokens, extractDictionaryNames(text), out);
+  checkDictionaries(structure, out);
   checkRelations(structure, out);
   checkRuleCalls(structure, tokens, rules, out);
-  checkLineGrammar(stripLineComments(text), metadata, structure, headerLines, out);
+  checkLineGrammar(scan, out);
   return out.diagnostics;
 }

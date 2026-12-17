@@ -23,9 +23,6 @@ export function isKdicType(text: string): boolean {
   return (KDIC_TYPES as readonly string[]).includes(text);
 }
 
-/** Regex source of an identifier: plain (`name`) or backtick-quoted, with `` `` `` as an escaped backtick. */
-export const IDENTIFIER_PATTERN = '(?:`(?:[^`]|``)*`|[A-Za-z_][A-Za-z0-9_]*)';
-
 /** Regex source of one metadata tag: `<key>`, `<key=1.5>` or `<key="text">`. */
 export const METADATA_PATTERN = '<[A-Za-z_][A-Za-z0-9_]*(?:=(?:"[^"]*(?:""[^"]*)*"|[^"<>\\s]*))?>';
 
@@ -115,16 +112,4 @@ function commentRanges(text: string): Range[] {
     }
   }
   return ranges;
-}
-
-/** Names of all dictionaries declared in the text (`Dictionary X` and `Root Dictionary X`), ignoring comments. */
-export function extractDictionaryNames(text: string): Set<string> {
-  const names = new Set<string>();
-  const code = stripLineComments(text);
-  const declaration = new RegExp(`\\bDictionary\\s+(${IDENTIFIER_PATTERN})`, 'g');
-  let match: RegExpExecArray | null;
-  while ((match = declaration.exec(code)) !== null) {
-    names.add(decodeIdentifier(match[1]));
-  }
-  return names;
 }

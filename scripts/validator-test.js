@@ -8,7 +8,7 @@ const path = require('path');
 
 const validator = require(path.join(__dirname, '..', 'out', 'validator.js'));
 const { buildRuleMaps } = require(path.join(__dirname, '..', 'out', 'rule-maps.js'));
-const { stripLineComments, extractDictionaryNames } = require(path.join(__dirname, '..', 'out', 'kdic-syntax.js'));
+const { stripLineComments } = require(path.join(__dirname, '..', 'out', 'kdic-syntax.js'));
 const { tokenizeKdic } = require(path.join(__dirname, '..', 'out', 'kdic-lexer.js'));
 const { parseCall } = require(path.join(__dirname, '..', 'out', 'validation', 'call-tree.js'));
 const { scanDocument } = require('../out/validation/scan-document');
@@ -68,10 +68,6 @@ function testCommentHelpers() {
   assert.strictEqual(
     stripLineComments(source),
     'Categorical value = Concat("//", "text");           ',
-  );
-  assert.deepStrictEqual(
-    [...extractDictionaryNames('// Dictionary Phantom\nDictionary Real {')],
-    ['Real'],
   );
 }
 
@@ -172,6 +168,14 @@ function testStringSemicolonInDerivation() {
 }
 
 function testUnknownDictionaryReference() {
+  for (const decoy of ['// Dictionary Phantom', 'Categorical `Dictionary Phantom`;',
+    'Categorical s = CopyC("Dictionary Phantom");', 'Numerical a; <Label="Dictionary Phantom">']) {
+    const diagnostics = diagnosticsFor(`Dictionary D\n{\n ${decoy}\n Table(Phantom) t;\n Entity(Phantom) e;\n};`);
+    assert.deepStrictEqual(diagnostics.filter(d => d.message.includes("Dictionary 'Phantom' is not declared"))
+      .map(d => [d.line, d.col]), [[3, 7], [4, 8]], decoy);
+  }
+  assertNoDiagnostics('forward quoted relation',
+    'Dictionary D { Table(`A`` B`) rows; };\nDictionary `A`` B` { Numerical x; };');
   assertDiagnostic('unknown dictionary reference', `Dictionary Real
 {
     Table(Phantom) vehicles;
@@ -221,6 +225,10 @@ function testStructuralBoundaries() {
   const unknownLine = diagnosticsFor('Dictionary Records\n{\n 12 apples;\n};');
   assert.ok(unknownLine.some(d => d.severity === 1 && d.message.includes('Line does not match kdic grammar')));
   assert.ok(!unknownLine.some(d => d.severity === 0));
+  const junk = 'Dictionary D\n{\n Numerical a; <Label="a; //"> 42 // not a statement\n};';
+  assert.deepStrictEqual(diagnosticsFor(junk).map(d => [d.severity, d.line, d.col, d.endCol]),
+    [[0, 2, junk.split('\n')[2].indexOf('42'), junk.split('\n')[2].indexOf('42') + 2]]);
+  assertDiagnostic('invalid second declaration', 'Dictionary D { Numerical a; Numerical ; };', 'Invalid variable name');
 
   assertDiagnostic('unclosed dictionary', `Dictionary Records
 {
@@ -264,6 +272,41 @@ function testStructuralBoundaries() {
     const diagnostics = diagnosticsFor(text);
     assert.ok(diagnostics.some(d => d.severity === 0 && d.message.includes(message) && d.line === line && d.col === col),
       `${name}: expected ${message} at ${line}:${col}\n${JSON.stringify(diagnostics, null, 2)}`);
+  }
+}
+
+/** Layouts measured on Khiops 11.0.3-a.0; a rejection can still exit with status zero. */
+function testStatementLayouts() {
+  const block = '{\n Numerical a; <VarKey=1>\n} Words;';
+  const source = body => `Dictionary D\n{\n${body}\n};`;
+  const { tokens, structure } = scanDocument(source(block.slice(0, -1) + '\n Numerical b;'));
+  const [dictionary] = structure.dictionaries;
+  const [tail] = dictionary.blocks;
+  assert.strictEqual(tokens[tail.closeIndex].text, '}');
+  assert.strictEqual(tokens[tail.endIndex], dictionary.declarations[1].start);
+  assert.deepStrictEqual(tail.members.map(member => member.nameText), ['a']);
+  assert.strictEqual(tail.nameText, 'Words');
+  for (const body of [
+    block.replace('=', ' = '), block.replace('} ', '}'), block.replace('} ', '}\n'),
+    `${block}\n{\n Numerical b; <VarKey=1>\n} More = CopyBlock(\n Words);`,
+    'Numerical a; Numerical b = Sum(\n a, 1);',
+    'Numerical a; <Label="; //"> Unused Numerical b =\n Sum(a, 1);',
+  ]) {
+    assertNoDiagnostics(body, source(body));
+  }
+  for (const [body, line, col, part] of [
+    [block.replace('}', ' Categorical b; <VarKey=2>\n}'), 4, 1, 'same type'],
+    [block.replace('a;', 'a = Sum(1, 2);'), 3, 13, 'derived individually'],
+    [block.replace('=1', '=0'), 3, 22, 'must be between'],
+    [block.replace('Numerical', 'Date'), 3, 1, 'must be Numerical'],
+    [block.replace(' Words', ''), 4, 0, 'must have a name'],
+    [block.slice(0, -1), 4, 0, 'must have a name'],
+    [block.replace('Words', 'Words junk'), 4, 0, 'must have a name'],
+    [block.slice(0, -1) + '\n Numerical b;', 4, 0, 'must have a name'],
+    ['Numerical a; junk', 2, 13, 'Only metadata'],
+  ]) {
+    assert.ok(diagnosticsFor(source(body)).some(d => d.severity === 0 && d.line === line && d.col === col
+      && d.message.includes(part)), body);
   }
 }
 
@@ -1230,6 +1273,7 @@ function run() {
   testKeyAndMissingSemicolonDiagnostics();
   testStructuralBoundaries();
   testVariableBlocks();
+  testStatementLayouts();
   testMultilineDerivation();
   testDeclarationTerminators();
   testMetadataSyntax();

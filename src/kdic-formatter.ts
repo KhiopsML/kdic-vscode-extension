@@ -1,8 +1,8 @@
 /** Lossless KDIC whitespace layout. Each phase reads positions from its own text revision. */
 import { tokenizeKdic, type KdicToken } from './kdic-lexer';
-import { parseCall, type RuleCall } from './validation/call-tree';
-import { scanDocument, type ScannedDocument } from './validation/scan-document';
-import type { Derivation } from './validation/structure';
+import { parseCall, type RuleCall } from './syntax/call-tree';
+import { scanDocument, type ScannedDocument } from './syntax/scan-document';
+import type { Derivation } from './syntax/structure';
 
 /** Indentation settings supplied by VS Code's formatting request. */
 export interface KdicFormattingOptions {
@@ -10,6 +10,7 @@ export interface KdicFormattingOptions {
   maxLineLength?: number;
 }
 
+/** A physical line with original indentation and its target column for this phase. */
 interface SourceLine {
   start: number;
   end: number;
@@ -19,6 +20,7 @@ interface SourceLine {
   columns: number;
 }
 
+/** A whitespace edit covering the half-open source range [start, end). */
 interface Replacement {
   start: number;
   end: number;
@@ -175,7 +177,7 @@ class CallLayout {
     const start = next.start - character;
     if (start > separator.end) {
       if (!/^[ \t]*$/.test(text.slice(start, next.start))) { return; }
-      addReplacement(text, start, next.start, ' '.repeat(indent), this.edits);
+      addReplacement(text, this.edits, { start, end: next.start, text: ' '.repeat(indent) });
     } else {
       if (!end || separator.text !== ',' || !/^[ \t]*$/.test(text.slice(separator.end, next.start))) { return; }
       const limit = Math.min(end, start + document.lineAt(line).text.length);
@@ -197,7 +199,7 @@ function addLineReplacements(text: string, line: SourceLine, indent: string, rep
     return;
   }
 
-  addReplacement(text, line.start, first.start, indent, replacements);
+  addReplacement(text, replacements, { start: line.start, end: first.start, text: indent });
   let inMetadata = false;
   for (let index = 0; index < line.tokens.length; index++) {
     const token = line.tokens[index];
@@ -205,7 +207,7 @@ function addLineReplacements(text: string, line: SourceLine, indent: string, rep
     if (previous) {
       const gap = text.slice(previous.end, token.start);
       const spacing = spacingBetween(previous, token, inMetadata, gap);
-      addReplacement(text, previous.end, token.start, spacing, replacements);
+      addReplacement(text, replacements, { start: previous.end, end: token.start, text: spacing });
     }
     if (token.kind === 'symbol' && token.text === '<') { inMetadata = true; }
     else if (token.kind === 'symbol' && token.text === '>') { inMetadata = false; }
@@ -215,7 +217,7 @@ function addLineReplacements(text: string, line: SourceLine, indent: string, rep
   const suffix = text.slice(last.end, line.end);
   const contentEnd = suffix.endsWith('\r') ? line.end - 1 : line.end;
   if (last.end < contentEnd && /^[^\S\r\n]*$/.test(text.slice(last.end, contentEnd))) {
-    addReplacement(text, last.end, contentEnd, '', replacements);
+    addReplacement(text, replacements, { start: last.end, end: contentEnd, text: '' });
   }
 }
 
@@ -247,10 +249,8 @@ function isWord(token: KdicToken): boolean {
 }
 
 /** Replaces source whitespace only when it differs from the requested value. */
-function addReplacement(
-  text: string, start: number, end: number, replacement: string, replacements: Replacement[],
-): void {
-  if (text.slice(start, end) !== replacement) { replacements.push({ start, end, text: replacement }); }
+function addReplacement(text: string, replacements: Replacement[], edit: Replacement): void {
+  if (text.slice(edit.start, edit.end) !== edit.text) { replacements.push(edit); }
 }
 
 /** Both phases emit ordered, disjoint edits. Each untouched slice is copied at most once per phase. */

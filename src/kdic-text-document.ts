@@ -4,7 +4,17 @@
  *
  * Free of any VS Code dependency.
  */
-import type { KdicDocument } from './validation/diagnostics';
+
+/** Minimal document interface, satisfied by vscode.TextDocument, `KdicTextDocument` and test mocks. */
+export interface KdicDocument {
+  /** Returns the complete source text. */
+  getText(): string;
+  lineCount: number;
+  /** Returns the text of a zero-based line without its line terminator. */
+  lineAt(line: number): { text: string };
+  /** Converts a source offset to a zero-based line and character position. */
+  positionAt(offset: number): { line: number; character: number };
+}
 
 /**
  * A KDIC source text with a line index: the plain implementation of `KdicDocument`.
@@ -25,6 +35,7 @@ export class KdicTextDocument implements KdicDocument {
     }
   }
 
+  /** Return the original text with all line endings intact. */
   getText(): string { return this.source; }
 
   get lineCount(): number { return this.lines.length; }

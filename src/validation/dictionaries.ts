@@ -1,7 +1,7 @@
 /** Checks of each dictionary taken alone: its name, the names of its variables and blocks, its keys and the targets of its relations. */
 import { isNameToken, tokenName } from '../kdic-lexer';
 import type { DiagnosticCollector } from './diagnostics';
-import { dictionariesByName, isNamedBlock, type Dictionary, type DictionaryHeader, type Structure } from './structure';
+import { dictionariesByName, isNamedBlock, type Dictionary, type DictionaryHeader, type Structure } from '../syntax/structure';
 
 const MAX_NAME_LENGTH = 128;
 
@@ -64,6 +64,7 @@ function checkDuplicateNames({ dictionary }: DictionaryScope, out: DiagnosticCol
   }
 }
 
+/** Apply the native length limit to decoded names, not their escaped source spelling. */
 function checkNameLengths({ dictionary, header }: DictionaryScope, out: DiagnosticCollector): void {
   for (const { name, nameText } of dictionary.declarations) {
     if (nameText.length > MAX_NAME_LENGTH) {

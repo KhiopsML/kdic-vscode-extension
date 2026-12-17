@@ -8,9 +8,9 @@ import { DERIVATION_RULES, type DerivationRule } from './derivation-rules';
 import { formatKdic } from './kdic-formatter';
 import { tokenName } from './kdic-lexer';
 import { encodeIdentifier, FORMAT_METADATA_KEYS } from './kdic-syntax';
-import { scanDocument, type ScannedDocument } from './validation/scan-document';
-import { operandSiteAt } from './validation/operand-site';
-import { dictionariesByName } from './validation/structure';
+import { scanDocument, type ScannedDocument } from './syntax/scan-document';
+import { operandSiteAt } from './semantics/operand-site';
+import { dictionariesByName } from './syntax/structure';
 import { keyVariablesAt, operandVariables, type OperandVariables } from './operand-completion';
 import { isConcreteType, RULE_MAPS } from './rule-maps';
 import {
@@ -136,23 +136,26 @@ function provideCompletionItems(document: vscode.TextDocument, position: vscode.
   const scan = documentLength(document) <= MAX_ANALYZED_CHARS ? scanDocument(document) : undefined;
   const offset = document.offsetAt(position);
   const typed = partialOperand(linePrefix);
+  const afterDot = /\.\s*$/.test(linePrefix);
 
   // Right after `Entity(` or `Table(`: the dictionaries of this file.
   if (prefix.relation) { return scan ? dictionaryNameItems(scan) : []; }
   const insideDictionary = !scan || scan.structure.dictionaries.some(({ openIndex, closeIndex }) =>
     scan.tokens[openIndex].end <= offset && offset <= (scan.tokens[closeIndex]?.start ?? scan.text.length));
 
-  // A dictionary header's key fields name its native categorical variables, not keywords or rules.
+  // Outside a dictionary only key fields and the keywords that start a dictionary are available.
   if (scan && !insideDictionary) {
     if (prefix.hashWord) { return []; }
     const found = keyVariablesAt(scan, offset);
     if (found) { return variableItems(found, typed.word, position, line[position.character]); }
+    if (prefix.metadataKey || afterDot) { return []; }
+    return KEYWORDS.map(keyword => entryItem(keyword, vscode.CompletionItemKind.Keyword));
   }
 
   // On the key of a metadata tag: the format keys, which only variables of a dictionary can carry.
-  if (prefix.metadataKey) { return insideDictionary ? metadataKeyItems(prefix.declaredType) : []; }
+  if (prefix.metadataKey) { return metadataKeyItems(prefix.declaredType); }
 
-  const site = scan && insideDictionary ? operandSiteAt(scan, RULE_MAPS, offset - typed.length, typed.dots) : undefined;
+  const site = scan ? operandSiteAt(scan, RULE_MAPS, offset - typed.length, typed.dots) : undefined;
   if (site?.kind === 'exhausted') { return []; }
   const found = operandVariables(site);
   if (site?.kind === 'output') {
@@ -160,19 +163,20 @@ function provideCompletionItems(document: vscode.TextDocument, position: vscode.
   }
   const operandType = site?.expected;
   // A dot anywhere else is a decimal point or text, which asks for nothing.
-  if (/\.\s*$/.test(linePrefix) && operandType === undefined) { return []; }
+  if (afterDot && operandType === undefined) { return []; }
 
   // Where a rule expects a Numerical operand, `#Missing` is possible. Once `#` is typed, nothing else is.
   const missingAllowed = operandType === 'Numerical' && typed.dots === 0;
-  const { hashWord, inDerivation } = prefix;
-  if (hashWord !== undefined) { return missingAllowed ? [missingValueItem(position, hashWord)] : []; }
+  if (prefix.hashWord !== undefined) { return missingAllowed ? [missingValueItem(position, prefix.hashWord)] : []; }
 
-  // Outside any dictionary: the keywords that start one.
-  if (!insideDictionary) {
-    return KEYWORDS.map(keyword => entryItem(keyword, vscode.CompletionItemKind.Keyword));
-  }
+  const items = dictionaryItems(prefix.inDerivation, operandType);
+  if (missingAllowed) { items.push(missingValueItem(position, '')); }
+  if (found) { items.push(...variableItems(found, typed.word, position, line[position.character])); }
+  return items;
+}
 
-  // Inside a dictionary: declaration keywords and types, unless the cursor is already in a derivation.
+/** Suggest declarations only before a derivation, and rules only if their return type fits. */
+function dictionaryItems(inDerivation: boolean, operandType: string | undefined): vscode.CompletionItem[] {
   const items: vscode.CompletionItem[] = [];
   if (!inDerivation && operandType === undefined) {
     items.push(entryItem(UNUSED_KEYWORD, vscode.CompletionItemKind.Keyword));
@@ -180,12 +184,7 @@ function provideCompletionItems(document: vscode.TextDocument, position: vscode.
       items.push(entryItem(type, vscode.CompletionItemKind.TypeParameter));
     }
   }
-  // Outside an operand, all rules are offered; inside one, omit known incompatible results.
   items.push(...DERIVATION_RULES.filter(rule => ruleFitsOperand(rule, operandType)).map(ruleItem));
-  if (missingAllowed) { items.push(missingValueItem(position, '')); }
-
-  // The variables of the scope the operand is in, which the rule resolves as the validator does.
-  if (found) { items.push(...variableItems(found, typed.word, position, line[position.character])); }
   return items;
 }
 
@@ -225,6 +224,7 @@ export function registerLanguageFeatures(context: vscode.ExtensionContext): void
       '(', ',', ':', ' ', '\t', '<', '#', '.', // trigger characters
     ),
     vscode.languages.registerHoverProvider({ language: 'kdic' }, {
+      /** Use the indexed entry only for the whole identifier under the cursor. */
       provideHover(document, position) {
         const range = document.getWordRangeAtPosition(position, /[A-Za-z_][A-Za-z0-9_]*/);
         const entry = range && hoverIndex.get(document.getText(range));

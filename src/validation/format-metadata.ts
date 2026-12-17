@@ -3,8 +3,8 @@ import { formatDocumentationUrl, isValidFormat } from '../date-time-formats';
 import type { KdicToken } from '../kdic-lexer';
 import { FORMAT_METADATA_KEYS, decodeString } from '../kdic-syntax';
 import type { DiagnosticCollector } from './diagnostics';
-import { tagsAfter, type MetadataInfo, type MetadataTag } from './metadata';
-import type { Declaration } from './structure';
+import { tagsAfter, type MetadataInfo, type MetadataTag } from '../syntax/metadata';
+import type { Declaration } from '../syntax/structure';
 
 /** The type each format key belongs to: `DateFormat` → `Date`. */
 const FORMAT_KEY_TYPES = new Map(Object.entries(FORMAT_METADATA_KEYS).map(([type, key]) => [key, type]));

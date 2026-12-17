@@ -20,10 +20,13 @@ import { Severity, validate } from './validator';
 /** Delay between the last keystroke and the built-in validation. */
 const VALIDATE_DEBOUNCE_MS = 300;
 
+/** Also recognize untitled documents assigned the KDIC language. */
 const isKdic = (document: vscode.TextDocument): boolean => document.languageId === 'kdic';
 
+/** Read the current configuration rather than capturing it at activation. */
 const settings = (): vscode.WorkspaceConfiguration => vscode.workspace.getConfiguration('kdic');
 
+/** Owns the two collections and all pending validation work for one activation. */
 export class DiagnosticsController implements vscode.Disposable {
   private readonly builtIn = vscode.languages.createDiagnosticCollection('kdic');
   private readonly khiops = vscode.languages.createDiagnosticCollection('khiops');
@@ -67,14 +70,17 @@ export class DiagnosticsController implements vscode.Disposable {
     this.checkOpenDocuments();
   }
 
+  /** Invalidate in-flight disk checks and native runs before releasing their collections. */
   dispose(): void {
     this.khiopsPath = undefined;
+    this.fileChecks.clear();
     for (const timer of this.validateTimers.values()) { clearTimeout(timer); }
     this.disposables.forEach(disposable => disposable.dispose());
   }
 
   // ─────────────────────────── Settings ──────────────────────────────────────
 
+  /** Debugging controls traces, not execution warnings. */
   private debugTracesEnabled(): boolean {
     return settings().get<boolean>('enableDebugTraces', false);
   }
@@ -93,6 +99,7 @@ export class DiagnosticsController implements vscode.Disposable {
     }
   }
 
+  /** Refresh native availability without revalidating documents or simulating a save. */
   private onConfigurationChange(event: vscode.ConfigurationChangeEvent): void {
     if (event.affectsConfiguration('kdic.enableDebugTraces') && this.debugTracesEnabled()) {
       this.output.show(true);
@@ -105,6 +112,7 @@ export class DiagnosticsController implements vscode.Disposable {
 
   // ─────────────────────────── Built-in validation ───────────────────────────
 
+  /** Documents already open at activation will not emit another open event. */
   private checkOpenDocuments(): void {
     for (const document of vscode.workspace.textDocuments.filter(isKdic)) { void this.checkFile(document); }
   }
@@ -157,6 +165,7 @@ export class DiagnosticsController implements vscode.Disposable {
     return diagnostics;
   }
 
+  /** Debounce built-in checks independently per document; edits never start native checks. */
   private onChange(event: vscode.TextDocumentChangeEvent): void {
     const document = event.document;
     const key = document.uri.toString();
@@ -252,6 +261,7 @@ export class DiagnosticsController implements vscode.Disposable {
     });
   }
 
+  /** A later document at the same URI must not inherit pending work or either set of diagnostics. */
   private onClose(document: vscode.TextDocument): void {
     const key = document.uri.toString();
     clearTimeout(this.validateTimers.get(key));

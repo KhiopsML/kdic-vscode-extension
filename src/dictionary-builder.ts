@@ -25,6 +25,7 @@ interface DictionaryCreationOptions {
   onSourceStarted?: (source: string) => void;
 }
 
+/** A generation failure stays attributable to its source even if a later batch check also fails. */
 interface DictionarySourceFailure {
   source: string;
   reason: string;
@@ -89,7 +90,8 @@ async function generate(
   trace(`[Khiops] Source: ${source}`);
   try {
     const scenario = buildCreationScenario(source, dictionary);
-    const check = classifyKhiopsRun(await execKhiops(binary, path.dirname(dictionary), scenario, CREATION_TIMEOUT_MS, trace));
+    const run = await execKhiops(binary, path.dirname(dictionary), scenario, { timeout: CREATION_TIMEOUT_MS, trace });
+    const check = classifyKhiopsRun(run);
     if (check.verdict !== 'accepts') {
       return { source, reason: failureReason(check), output: check.output };
     }

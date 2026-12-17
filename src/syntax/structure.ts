@@ -4,7 +4,7 @@
  */
 import { isNameToken, tokenName, type KdicToken } from '../kdic-lexer';
 import { isKdicType } from '../kdic-syntax';
-import type { KdicDocument } from './diagnostics';
+import type { KdicDocument } from '../kdic-text-document';
 import type { SyntaxIssue } from './scan-document';
 import type { MetadataInfo } from './metadata';
 

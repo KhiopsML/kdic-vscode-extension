@@ -28,20 +28,22 @@
  *                       typed, as many as the operands) and the rules Khiops rejects as an operand (rule-calls.ts)
  * 10. line grammar    — stray text after `;` and unrecognized lines outside parsed ranges (line-grammar.ts)
  */
+import type { KdicDocument } from './kdic-text-document';
 import type { RuleMaps } from './rule-maps';
+import { scanDocument, type SyntaxIssue } from './syntax/scan-document';
 import { checkConstants } from './validation/constants';
 import { checkDelimiters } from './validation/delimiters';
-import { DiagnosticCollector, type KdicDiagnostic, type KdicDocument } from './validation/diagnostics';
+import { DiagnosticCollector, type KdicDiagnostic } from './validation/diagnostics';
 import { checkDictionaries } from './validation/dictionaries';
 import { checkFormatMetadata } from './validation/format-metadata';
 import { checkLineGrammar } from './validation/line-grammar';
 import { checkRelations } from './validation/relations';
 import { checkRuleCalls } from './validation/rule-calls';
-import { scanDocument, type SyntaxIssue } from './validation/scan-document';
 import { checkVariableBlocks } from './validation/variable-blocks';
 
 export { Severity } from './validation/diagnostics';
-export type { KdicDiagnostic, KdicDocument } from './validation/diagnostics';
+export type { KdicDiagnostic } from './validation/diagnostics';
+export type { KdicDocument } from './kdic-text-document';
 
 /** Only unfinished declarations on the last or active line are withheld while typing. */
 function reportSyntax(issues: SyntaxIssue[], out: DiagnosticCollector, cursorLine?: number): void {
@@ -50,9 +52,9 @@ function reportSyntax(issues: SyntaxIssue[], out: DiagnosticCollector, cursorLin
       out.at(issue.start, issue.end - issue.start, issue.message);
       continue;
     }
-    const { line, character } = out.document.positionAt(issue.start);
-    if (line < out.document.lineCount - 1 && line !== cursorLine) {
-      out.atLine(line, character, out.document.lineAt(line).text.trimEnd().length,
+    const start = out.document.positionAt(issue.start);
+    if (start.line < out.document.lineCount - 1 && start.line !== cursorLine) {
+      out.atLine(start, out.document.lineAt(start.line).text.trimEnd().length,
         "Missing ';' at end of variable declaration.");
     }
   }

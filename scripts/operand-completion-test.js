@@ -4,8 +4,8 @@
 const assert = require('assert');
 const { operandVariables } = require('../out/operand-completion');
 const { partialOperand } = require('../out/completion-context');
-const { scanDocument } = require('../out/validation/scan-document');
-const { operandSiteAt } = require('../out/validation/operand-site');
+const { scanDocument } = require('../out/syntax/scan-document');
+const { operandSiteAt } = require('../out/semantics/operand-site');
 const { DERIVATION_RULES } = require('../out/derivation-rules');
 const { buildRuleMaps } = require('../out/rule-maps');
 

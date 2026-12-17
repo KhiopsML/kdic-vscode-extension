@@ -1,7 +1,7 @@
 /** Reports source text left outside the headers, statements and metadata recognized by the scanner. */
 import type { KdicToken } from '../kdic-lexer';
 import { Severity, type DiagnosticCollector } from './diagnostics';
-import type { ScannedDocument } from './scan-document';
+import type { ScannedDocument } from '../syntax/scan-document';
 
 /** First token to resume at after each recognized construct. Never consume the next statement's first token. */
 function recognizedRanges({ tokens, structure }: ScannedDocument): Map<KdicToken, number> {
@@ -51,17 +51,18 @@ export function checkLineGrammar(scan: ScannedDocument, out: DiagnosticCollector
     const previous = terminator;
     terminator = undefined;
     if (token.text === '{' || token.text === '}') { continue; }
-    const { line, character } = scan.document.positionAt(token.start);
+    const start = scan.document.positionAt(token.start);
+    const { line } = start;
     if (reportedLine === line) { continue; }
     reportedLine = line;
     const last = lastOnLine(scan, index, line);
     const end = scan.document.positionAt(last.end).character;
     const rejected = structure.rejected.has(token);
     if (previous && out.lineOf(previous.start) === line && !(rejected && last.text === ';')) {
-      out.atLine(line, character, end,
+      out.atLine(start, end,
         "Only metadata (<key>, <key=value>, <key=\"value\">) and // comments are allowed after ';'.");
     } else if (!rejected) {
-      out.atLine(line, character, end, 'Line does not match kdic grammar. Use // for non-kdic content.', Severity.Warning);
+      out.atLine(start, end, 'Line does not match kdic grammar. Use // for non-kdic content.', Severity.Warning);
     }
   }
 }

@@ -4,9 +4,9 @@
  * Both queries reuse the request's analysis. Neither reads the editor.
  */
 import { isNameToken, tokenName } from './kdic-lexer';
-import type { OperandSite } from './validation/operand-site';
-import type { ScannedDocument } from './validation/scan-document';
-import type { BlockTail, Declaration } from './validation/structure';
+import type { OperandSite } from './semantics/operand-site';
+import type { ScannedDocument } from './syntax/scan-document';
+import type { BlockTail, Declaration } from './syntax/structure';
 
 /** Names available to the provider before compatible-type filtering. */
 export interface OperandVariables {

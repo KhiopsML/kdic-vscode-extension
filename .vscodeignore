@@ -3,6 +3,7 @@ README.md
 .github/**
 .vscode/**
 node_modules/**
+openspec/**
 src/**
 scripts/**
 tsconfig.json

@@ -5,11 +5,11 @@
 import type { RuleMaps } from '../rule-maps';
 import {
   createScopeContext, describeArgument, describeCall, dictionaryScope, mappedOutputScope, operandScope,
-  targetDictionaryScope, type Scope,
+  targetDictionaryScope, type CallDescription, type Scope,
 } from './call-scopes';
-import { isSymbol, parseCall, type Argument, type RuleCall } from './call-tree';
-import type { ScannedDocument } from './scan-document';
-import type { VariableBlock, Declaration } from './structure';
+import { isSymbol, parseCall, type Argument, type RuleCall } from '../syntax/call-tree';
+import type { ScannedDocument } from '../syntax/scan-document';
+import type { VariableBlock, Declaration } from '../syntax/structure';
 
 /** What is known of an operand being typed. */
 export interface OperandSite {
@@ -66,26 +66,25 @@ export function operandSiteAt(
     return { kind: 'output', position, expected: 'any', scope, defined };
   }
 
-  // Go down the calls left open, each argument telling the scope of what is written in it.
-  let call = root;
-  let scope: Scope | undefined = top;
-  let anchor: Scope | undefined = top;
-  for (;;) {
-    const description = describeCall(call, scope, anchor, context);
-    const open = openCallOf(call.args[call.args.length - 1]);
-    const argument = describeArgument(description, open ? call.args.length - 1 : call.args.length);
+  const description = innermostCall(describeCall(root, top, top, context));
+  const { call } = description;
+  const types = rules.paramTypes.get(call.rule.text);
+  if (!types || last.text === ':' || (last.text === ',' && !call.separators.includes(limit - 1))) { return undefined; }
+  const position = call.args.length;
+  if (!types.includes('...') && position >= types.length) {
+    return { kind: 'exhausted', position, expected: 'any', scope: undefined, defined };
+  }
+  const argument = describeArgument(description, position);
+  return { kind: 'input', position, expected: argument.expected, scope: operandScope(argument, dots), defined };
+}
 
-    if (!open) {
-      const types = rules.paramTypes.get(call.rule.text);
-      if (!types || last.text === ':' || (last.text === ',' && !call.separators.includes(limit - 1))) { return undefined; }
-      const position = call.args.length;
-      if (!types.includes('...') && position >= types.length) {
-        return { kind: 'exhausted', position, expected: 'any', scope: undefined, defined };
-      }
-      return { kind: 'input', position, expected: argument.expected, scope: operandScope(argument, dots), defined };
-    }
-    scope = operandScope(argument, open.dots);
-    anchor = argument.anchor;
-    call = open.call;
+/** Descend through unfinished calls, resolving each nested call in its enclosing operand's scope. */
+function innermostCall(description: CallDescription): CallDescription {
+  for (;;) {
+    const { call, context } = description;
+    const open = openCallOf(call.args[call.args.length - 1]);
+    if (!open) { return description; }
+    const argument = describeArgument(description, call.args.length - 1);
+    description = describeCall(open.call, operandScope(argument, open.dots), argument.anchor, context);
   }
 }

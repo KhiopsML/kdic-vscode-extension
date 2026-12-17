@@ -7,8 +7,8 @@
  */
 import { tokenName } from '../kdic-lexer';
 import { parameterTypeAt, type RuleMaps } from '../rule-maps';
-import type { Argument, RuleCall } from './call-tree';
-import { dictionariesByName, isNamedBlock, type BlockTail, type Declaration, type Dictionary, type Structure } from './structure';
+import type { Argument, RuleCall } from '../syntax/call-tree';
+import { dictionariesByName, isNamedBlock, type BlockTail, type Declaration, type Dictionary, type Structure } from '../syntax/structure';
 
 /** The variables an operand can name, with how a message calls the dictionary that declares them. */
 export interface Scope {
@@ -101,9 +101,9 @@ function tableOperandDeclaration(
  * Unknown when that argument is not a declared relation variable or its target is not declared exactly once.
  */
 function tableArgumentScope(
-  call: RuleCall, tableArgument: number, scope: Scope | undefined, anchor: Scope | undefined, context: ScopeContext,
+  table: Argument | undefined, scope: Scope | undefined, anchor: Scope | undefined, context: ScopeContext,
 ): Scope | undefined {
-  const target = tableOperandDeclaration(call.args[tableArgument], scope, anchor)?.relationTarget;
+  const target = tableOperandDeclaration(table, scope, anchor)?.relationTarget;
   const candidates = target && context.dictionaries.get(tokenName(target));
   if (!target || !scope || candidates?.length !== 1) { return undefined; }
   return scopeOf(candidates[0], `dictionary '${tokenName(target)}'`, context, scope);
@@ -147,7 +147,7 @@ export function describeCall(
     if (typeof operandScope === 'object') { tableArguments.add(operandScope.tableArgument); }
   }
   const tableScopes = new Map([...tableArguments].map(index =>
-    [index, tableArgumentScope(call, index, scope, anchor, context)] as const));
+    [index, tableArgumentScope(call.args[index], scope, anchor, context)] as const));
   return { call, scope, anchor, context, paramTypes, isRelational, tableScopes };
 }
 

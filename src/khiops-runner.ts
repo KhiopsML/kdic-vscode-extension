@@ -128,14 +128,14 @@ export interface KhiopsProcessResult {
 
 /** Writes a batch scenario to `directory` and runs Khiops on it. */
 export async function execKhiops(
-  binary: string, directory: string, scenario: string, timeoutMs: number, trace: Trace,
+  binary: string, directory: string, scenario: string, { timeout, trace }: { timeout: number; trace: Trace },
 ): Promise<KhiopsProcessResult> {
   const scenarioFile = path.join(directory, 'scenario.prm');
   fs.writeFileSync(scenarioFile, scenario, 'utf-8');
 
   const args = ['-b', '-i', scenarioFile, '-e', '/dev/stdout'];
   trace(`[Khiops] Running: ${binary} ${args.join(' ')}`);
-  const { stdout, stderr, error } = await execKhiopsProcess(binary, args, { timeout: timeoutMs });
+  const { stdout, stderr, error } = await execKhiopsProcess(binary, args, { timeout });
 
   if (error) { trace(`[Khiops] Process error: ${error.message}`); }
   const output = stdout + stderr;
@@ -148,7 +148,7 @@ export async function runKhiops(binary: string, dictionaryPath: string, trace: T
   trace(`[Khiops] Dictionary: ${dictionaryPath}`);
   try {
     const run = await withTemporaryDirectory(os.tmpdir(), 'kdic-check-', directory =>
-      execKhiops(binary, directory, buildCheckScenario(dictionaryPath), RUN_TIMEOUT_MS, trace));
+      execKhiops(binary, directory, buildCheckScenario(dictionaryPath), { timeout: RUN_TIMEOUT_MS, trace }));
     return classifyKhiopsRun(run);
   } catch (error) {
     trace(`[Khiops] Could not run Khiops: ${String(error)}`);

@@ -1,13 +1,13 @@
 /** Type checks of the rule calls of derivations: return types against variables, arguments against parameters. */
 import { tokenName, type KdicToken } from '../kdic-lexer';
 import { isConcreteType, parameterTypeAt, type RuleMaps } from '../rule-maps';
-import { constantType, parseCall, type Argument, type RuleCall, type UpperArgument } from './call-tree';
+import { constantType, parseCall, type Argument, type RuleCall, type UpperArgument } from '../syntax/call-tree';
 import {
   ancestorOf, createScopeContext, describeArgument, describeCall, dictionaryScope, mappedOutputScope,
   targetDictionaryScope, type CallDescription, type Scope, type ScopeContext,
-} from './call-scopes';
+} from '../semantics/call-scopes';
 import { Severity, type DiagnosticCollector } from './diagnostics';
-import type { Declaration, Dictionary, Structure } from './structure';
+import type { Declaration, Dictionary, Structure } from '../syntax/structure';
 
 /** Everything the checks of the calls of a file share. */
 interface CallContext extends ScopeContext {

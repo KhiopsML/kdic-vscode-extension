@@ -58,7 +58,7 @@ async function main() {
       const { execKhiops, findKhiopsBinary } = require(runnerPath);
       Object.defineProperty(process, 'platform', { value: platform });
 
-      const result = await execKhiops('mock-khiops', directory, 'scenario text', 1234, () => {});
+      const result = await execKhiops('mock-khiops', directory, 'scenario text', { timeout: 1234, trace: () => {} });
       assert.deepStrictEqual(invocation.args, ['-b', '-i', path.join(directory, 'scenario.prm'), '-e', '/dev/stdout']);
       assert.strictEqual(invocation.binary, 'mock-khiops');
       assert.strictEqual(invocation.options.timeout, 1234);

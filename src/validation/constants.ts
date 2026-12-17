@@ -1,8 +1,8 @@
 /** Check of the constants written in derivations. */
 import type { KdicToken } from '../kdic-lexer';
 import type { DiagnosticCollector } from './diagnostics';
-import type { MetadataInfo } from './metadata';
-import type { Declaration } from './structure';
+import type { MetadataInfo } from '../syntax/metadata';
+import type { Declaration } from '../syntax/structure';
 
 /** Tokens that may follow a numerical constant inside a derivation. */
 const AFTER_NUMBER = [',', ')', ']', ':'];

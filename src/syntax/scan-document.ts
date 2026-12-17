@@ -4,8 +4,7 @@
  * The scan records syntax issues, but only validation decides which to publish.
  */
 import { tokenizeKdic, type KdicToken } from '../kdic-lexer';
-import { KdicTextDocument } from '../kdic-text-document';
-import type { KdicDocument } from './diagnostics';
+import { KdicTextDocument, type KdicDocument } from '../kdic-text-document';
 import { scanMetadata, type MetadataInfo } from './metadata';
 import { scanStructure, type Structure } from './structure';
 

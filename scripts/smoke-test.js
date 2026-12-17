@@ -26,13 +26,12 @@ if (!fs.existsSync(path.join(out, 'validator.js'))) {
   process.exit(2);
 }
 const { validate } = require(path.join(out, 'validator.js'));
-const { buildRuleMaps } = require(path.join(out, 'rule-maps.js'));
+const { RULE_MAPS } = require(path.join(out, 'rule-maps.js'));
 const { DERIVATION_RULES } = require(path.join(out, 'derivation-rules.js'));
 const { KdicTextDocument } = require(path.join(out, 'kdic-text-document.js'));
 const { findKhiopsBinary, runKhiops } = require(path.join(out, 'khiops-runner.js'));
 
 const ERROR = 0; // Severity.Error
-const rules = buildRuleMaps(DERIVATION_RULES);
 
 const args = process.argv.slice(2);
 
@@ -77,7 +76,7 @@ function diagnosticsOf(file) {
   } catch (error) {
     return [{ line: 0, col: 0, severity: ERROR, message: `Cannot read file: ${error.message}` }];
   }
-  const diagnostics = validate(new KdicTextDocument(text), rules);
+  const diagnostics = validate(new KdicTextDocument(text), RULE_MAPS);
   return errorsOnly ? diagnostics.filter(d => d.severity === ERROR) : diagnostics;
 }
 

@@ -251,18 +251,19 @@ The host suite covers diagnostics and dictionary creation (a POSIX mock executab
 
 It also tests version warnings and the shared probe cache. On macOS, set `KDIC_VSCODE_REAL_KHIOPS` to the installed executable to verify the measured runtime (currently `11.0.3-a.0`), single-source creation, duplicate batch rejection and successful combined reload.
 
-To also check the extension on a directory of real dictionaries (for example the `LearningTest` corpus), set `KDIC_VSCODE_CORPUS` to it in the environment of the second command. Each `.kdic` file is opened, never saved, and the diagnostics VS Code shows must be those of the built-in validator; the real Khiops binary is then run on a few fixtures to check that its errors land on the right lines. It takes about ten minutes for 3,300 files. Rebuild and reinstall the packaged extension first: the test runs the installed copy, not the sources.
+To also check the extension on a directory of real dictionaries (for example the `LearningTest` corpus), set `KDIC_VSCODE_CORPUS` to it when launching the host. Each `.kdic` file is opened, never saved, and the diagnostics VS Code shows must be those of the built-in validator; the real Khiops binary is then run on a few fixtures to check that its errors land on the right lines. It takes about ten minutes for 3,300 files. For a packaged run, rebuild and reinstall the extension first; for a source-only run, recompile it.
 
 ### Project structure
 
 | Path | Content |
 | ---- | ------- |
 | `src/extension.ts` | Entry point: registers language features, diagnostics and dictionary creation |
-| `src/dictionary-creation.ts`, `src/dictionary-builder.ts` | Dictionary creation command and Khiops scenario |
+| `src/dictionary-creation.ts`, `src/dictionary-builder.ts` | Dictionary creation command, private generation, checked assembly and publication |
 | `src/language-features.ts`, `src/operand-completion.ts`, `src/language-data.ts`, `src/derivation-rules.ts` | Completion, hover, and document-formatting integration, with their data (keywords, types, derivation rules) |
 | `src/diagnostics-controller.ts` | Built-in diagnostics while editing, native Khiops diagnostics on save |
 | `src/validator.ts`, `src/validation/` | Built-in validation: one small module per kind of check |
-| `src/validation/scan-document.ts` | Shared source positions, tokens, metadata, declarations and syntax issues for a single text revision |
+| `src/syntax/` | `scan-document.ts`, `metadata.ts`, `structure.ts` and `call-tree.ts`: one revision's tokens, declarations, derivations, syntax issues and on-demand call parsing |
+| `src/semantics/` | `call-scopes.ts` and `operand-site.ts`: input and output scopes, types and cursor positions |
 | `src/khiops-runner.ts`, `src/khiops-version.ts`, `src/khiops-validation.ts` | Locating and running Khiops, reading its version, and reading its output |
 | `src/khiops-services.ts` | What the features that run Khiops share: output channel, debug traces, version warning |
 | `src/carriage-returns.ts` | Detects files with isolated carriage returns, which VS Code would corrupt in the editor |
@@ -297,7 +298,7 @@ A file that Khiops accepts and that has a built-in *error* is a false positive o
 npm install
 npm run compile
 npm run package
-# produces khiops-kdic-0.1.3.vsix
+# produces khiops-kdic-<version>.vsix using the version in package.json
 ```
 
 Install the `.vsix` via **Extensions → Install from VSIX…** in VS Code.

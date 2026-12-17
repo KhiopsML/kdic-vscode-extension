@@ -3,8 +3,8 @@
 
 const assert = require('assert');
 const { analyzeCompletionPrefix, partialOperand } = require('../out/completion-context');
-const { scanDocument } = require('../out/validation/scan-document');
-const { operandSiteAt } = require('../out/validation/operand-site');
+const { scanDocument } = require('../out/syntax/scan-document');
+const { operandSiteAt } = require('../out/semantics/operand-site');
 const { DERIVATION_RULES } = require('../out/derivation-rules');
 const { RULE_MAPS } = require('../out/rule-maps');
 

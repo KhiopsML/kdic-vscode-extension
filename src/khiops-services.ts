@@ -7,6 +7,7 @@ import * as vscode from 'vscode';
 import type { Trace } from './khiops-runner';
 import { readKhiopsVersion, versionWarning, type KhiopsVersionCheck } from './khiops-version';
 
+/** Shared for one activation, including probes started concurrently by different commands. */
 export interface KhiopsServices {
   /** The `Khiops` output channel, which holds the traces and the output of failed runs. */
   output: vscode.OutputChannel;

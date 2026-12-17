@@ -1,11 +1,10 @@
-/** Finds the metadata tags (`<key>`, `<key=value>`) of a document and reports the malformed ones. */
+/** Finds the metadata tags (`<key>`, `<key=value>`) of a document and records malformed ones. */
 import type { KdicToken } from '../kdic-lexer';
 import type { SyntaxIssue } from './scan-document';
 
 /** A well-formed metadata tag: `<key>`, `<key=number>` or `<key="string">`. */
 export interface MetadataTag {
-  /** Indices, in the significant-token list, of the tag's `<` and of its last token. */
-  first: number;
+  /** Index of the tag's last significant token. */
   last: number;
   key: KdicToken;
   /** The value, absent for `<key>`. */
@@ -16,9 +15,7 @@ export interface MetadataTag {
 export interface MetadataInfo {
   /** Indices, in the significant-token list, of the tokens that belong to a tag. */
   tokenIndices: Set<number>;
-  /** The tags that are well-formed; malformed ones are reported by `scanMetadata` and left out. */
-  tags: MetadataTag[];
-  /** The same tags by the index of their `<`. */
+  /** Well-formed tags by the significant-token index of their `<`. */
   tagByStart: Map<number, MetadataTag>;
 }
 
@@ -30,7 +27,7 @@ const TAG_TERMINATORS = ['>', '<', ';', '{', '}'];
  * A valid tag is `<key>`, `<key=number>` or `<key="string">`.
  */
 export function scanMetadata(tokens: readonly KdicToken[], issues: SyntaxIssue[]): MetadataInfo {
-  const info: MetadataInfo = { tokenIndices: new Set(), tags: [], tagByStart: new Map() };
+  const info: MetadataInfo = { tokenIndices: new Set(), tagByStart: new Map() };
 
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index];
@@ -59,9 +56,7 @@ export function scanMetadata(tokens: readonly KdicToken[], issues: SyntaxIssue[]
     if (!closed || !validKey || !validValue) {
       issues.push({ start: token.start, end: token.end, message: 'Invalid or unclosed metadata.' });
     } else {
-      const tag = { first: index, last: end, key: content[0], value: content[2] };
-      info.tags.push(tag);
-      info.tagByStart.set(index, tag);
+      info.tagByStart.set(index, { last: end, key: content[0], value: content[2] });
     }
 
     const last = closed ? end : end - 1;

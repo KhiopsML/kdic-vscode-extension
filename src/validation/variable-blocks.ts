@@ -2,8 +2,8 @@
 import type { KdicToken } from '../kdic-lexer';
 import { decodeString } from '../kdic-syntax';
 import type { DiagnosticCollector } from './diagnostics';
-import { tagsAfter, type MetadataInfo, type MetadataTag } from './metadata';
-import type { VariableBlock, Structure } from './structure';
+import { tagsAfter, type MetadataInfo, type MetadataTag } from '../syntax/metadata';
+import type { VariableBlock, Structure } from '../syntax/structure';
 
 /** The largest integer Khiops accepts as a `VarKey`. */
 const MAX_VARKEY = 1_000_000_000;

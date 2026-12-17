@@ -1,18 +1,19 @@
 /**
- * Turning the text printed by the native Khiops parser into editor locations.
+ * Classifying a native check and locating parser errors in the saved dictionary.
  *
  * Free of any VS Code dependency.
  */
 import { tokenName, type KdicToken } from './kdic-lexer';
 import type { KhiopsProcessResult } from './khiops-runner';
 import { RULE_MAPS } from './rule-maps';
-import { parseCall } from './validation/call-tree';
+import { parseCall } from './syntax/call-tree';
 import {
   createScopeContext, describeArgument, describeCall, dictionaryScope, operandScope, type CallDescription,
-} from './validation/call-scopes';
-import { scanDocument, type ScannedDocument } from './validation/scan-document';
-import type { Declaration } from './validation/structure';
+} from './semantics/call-scopes';
+import { scanDocument, type ScannedDocument } from './syntax/scan-document';
+import type { Declaration } from './syntax/structure';
 
+/** An actionable parser error, excluding redundant cancellation summaries. */
 export interface KhiopsErrorLocation {
   /** Zero-based line of the error in the dictionary file. */
   line: number;

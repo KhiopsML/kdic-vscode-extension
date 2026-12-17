@@ -1,10 +1,8 @@
-/**
- * Lossless whitespace formatting for KDIC documents, independent of VS Code.
- */
+/** Lossless KDIC whitespace layout. Each phase reads positions from its own text revision. */
 import { tokenizeKdic, type KdicToken } from './kdic-lexer';
-import { isKdicType } from './kdic-syntax';
-import { scanDocument } from './validation/scan-document';
-import type { Declaration } from './validation/structure';
+import { parseCall, type RuleCall } from './validation/call-tree';
+import { scanDocument, type ScannedDocument } from './validation/scan-document';
+import type { Derivation } from './validation/structure';
 
 /** Indentation settings supplied by VS Code's formatting request. */
 export interface KdicFormattingOptions {
@@ -16,6 +14,9 @@ interface SourceLine {
   start: number;
   end: number;
   tokens: KdicToken[];
+  depth: number;
+  original: number;
+  columns: number;
 }
 
 interface Replacement {
@@ -24,289 +25,167 @@ interface Replacement {
   text: string;
 }
 
-interface StatementIndent {
-  columns: number;
-  depth: number;
-}
-
-interface OperandBreak {
-  start: number;
-  end: number;
-  indent: string;
-  statementEnd: number;
-}
-
-interface DerivationLayout {
-  breaks: OperandBreak[];
-  continuations: Replacement[];
-}
-
-interface OperandGroup {
-  open: string;
-  indent?: string;
-  outputs: boolean;
-}
-
-/** Formats indentation and horizontal spacing, or returns undefined when changing text is unsafe. */
+/** Formats safe regions without requiring a recognized rule or successful validation. */
 export function formatKdic(text: string, options: KdicFormattingOptions): string | undefined {
   if (/\r(?!\n)/.test(text)) { return undefined; }
-
-  const tokens = tokenizeKdic(text);
-  const lines = linesOf(text, tokens);
-  const depths = braceDepths(lines);
-  if (!depths) { return undefined; }
-
+  const scan = scanDocument(text);
   const tabSize = Math.max(1, Math.floor(options.tabSize));
-  const replacements: Replacement[] = [];
-  let statement: StatementIndent | undefined;
-  let parentheses = 0;
-  let brackets = 0;
-  let previousEndsWithEquals = false;
+  const lines = sourceLines(scan, tabSize);
+  if (!lines) { return undefined; }
 
-  for (let index = 0; index < lines.length; index++) {
-    const line = lines[index];
-    const code = line.tokens.filter(token => token.kind !== 'comment');
-    const first = code[0];
-    const startsClose = first?.kind === 'symbol' && first.text === '}';
-    const startsDeclaration = first?.text === 'Unused' || (first !== undefined && isKdicType(first.text));
-    const continuation = statement !== undefined && !startsClose && !startsDeclaration
-      && (parentheses > 0 || brackets > 0 || previousEndsWithEquals) ? statement : undefined;
-    const sourceIndent = indentationColumns(text, line, tabSize);
-    const depth = continuation?.depth ?? depths[index];
-    const extraIndent = continuation ? Math.max(0, sourceIndent - continuation.columns) : 0;
-    const alignType = !continuation && depth > 0 && first?.kind === 'identifier' && isKdicType(first.text);
-    const indent = ' '.repeat(depth * tabSize + extraIndent + (alignType ? 7 : 0));
-    const blankLine = needsCommentSeparator(lines, depths, index) ? lineEndingBefore(text, line) : '';
-
-    addLineReplacements(text, line, blankLine + indent, replacements);
-
-    if (code.length === 0) { continue; }
-    if (!continuation) {
-      // Exclude the type-alignment padding when comparing continuation indentation on the next pass.
-      const padding = alignType && sourceIndent >= depth * tabSize + 7 ? 7 : 0;
-      statement = { columns: sourceIndent - padding, depth: depths[index] };
-    }
-    previousEndsWithEquals = false;
-
-    for (let tokenIndex = 0; tokenIndex < code.length; tokenIndex++) {
-      const token = code[tokenIndex];
-      if (token.kind !== 'symbol') { continue; }
-
-      if (token.text === '(') { parentheses++; }
-      else if (token.text === ')') { parentheses = Math.max(0, parentheses - 1); }
-      else if (token.text === '[') { brackets++; }
-      else if (token.text === ']') { brackets = Math.max(0, brackets - 1); }
-      else if (token.text === '{') {
-        statement = undefined;
-        previousEndsWithEquals = false;
-      } else if (token.text === '}') {
-        parentheses = 0;
-        brackets = 0;
-        statement = code[tokenIndex + 1] ? { columns: sourceIndent, depth: depths[index] } : undefined;
-        previousEndsWithEquals = false;
-      } else if (token.text === ';' && parentheses === 0 && brackets === 0) {
-        statement = undefined;
-        previousEndsWithEquals = false;
-      }
-    }
-
-    /** Whether a full-line comment group inside a block needs a blank line before it. */
-    function needsCommentSeparator(lines: readonly SourceLine[], depths: readonly number[], index: number): boolean {
-      const line = lines[index];
-      if (depths[index] === 0 || !isCommentOnly(line) || index === 0) { return false; }
-      const previous = lines[index - 1];
-      return previous.tokens.length > 0 && !isCommentOnly(previous);
-    }
-
-    /** Whether the line contains only a KDIC `//` comment. */
-    function isCommentOnly(line: SourceLine): boolean {
-      return line.tokens.length === 1 && line.tokens[0].kind === 'comment' && line.tokens[0].text.startsWith('//');
-    }
-
-    /** The line ending immediately before a line. */
-    function lineEndingBefore(text: string, line: SourceLine): string {
-      return text.slice(line.start - 2, line.start) === '\r\n' ? '\r\n' : '\n';
-    }
-
-    const last = code[code.length - 1];
-    if (statement && last.text === '=') { previousEndsWithEquals = true; }
+  const spaced = indentLines(scan, lines, tabSize);
+  let formatted = spaced;
+  if (scan.structure.dictionaries.some(dictionary => dictionary.derivations.length)) {
+    const current = spaced === text ? scan : scanDocument(spaced);
+    formatted = new CallLayout(current, options.maxLineLength ?? 120).wrap();
   }
-
-  const spaced = applyReplacements(text, replacements);
-  const formatted = wrapDerivations(spaced, options.maxLineLength ?? 120);
-  return sameTokens(tokens, tokenizeKdic(formatted)) ? formatted : undefined;
+  return formatted === text || sameTokens(scan.allTokens, tokenizeKdic(formatted)) ? formatted : undefined;
 }
 
-/** Wraps non-Structure derivations and aligns their continuation operands. */
-function wrapDerivations(text: string, maxLineLength: number): string {
-  let current = text;
-  while (true) {
-    const result = wrapDerivationPass(current, maxLineLength);
-    if (!result.retry) { return result.text; }
-    current = result.text;
-  }
-}
-
-/** Aligns existing continuations before selecting operand breaks. */
-function wrapDerivationPass(
-  text: string, maxLineLength: number,
-): { text: string; retry: boolean } {
-  const { document, tokens, structure } = scanDocument(text);
-  const byLine = new Map<number, OperandBreak[]>();
-  const continuations: Replacement[] = [];
-  for (const dictionary of structure.dictionaries) {
-    for (const declaration of dictionary.declarations) {
-      const layout = operandLayout(text, tokens, declaration);
-      if (!layout) { continue; }
-      continuations.push(...layout.continuations);
-      for (const candidate of layout.breaks) {
-        const line = document.positionAt(candidate.start).line;
-        const breaks = byLine.get(line) ?? [];
-        breaks.push(candidate);
-        byLine.set(line, breaks);
-      }
-    }
-  }
-
-  const aligned = applyReplacements(text, continuations);
-  if (aligned !== text) { return { text: aligned, retry: true }; }
-
-  const replacements: Replacement[] = [];
-  for (const [line, candidates] of byLine) {
-    const first = document.positionAt(candidates[0].start);
-    const lineStart = candidates[0].start - first.character;
-    const lineEnd = lineStart + document.lineAt(line).text.length;
-    const ending = text.slice(lineEnd, lineEnd + 2) === '\r\n'
-      || (lineEnd === text.length && text.slice(lineStart - 2, lineStart) === '\r\n') ? '\r\n' : '\n';
-    const statementEnd = Math.min(lineEnd, candidates[candidates.length - 1].statementEnd);
-    for (const candidate of breaksForLine(candidates, { start: lineStart, end: statementEnd }, maxLineLength)) {
-      replacements.push({ start: candidate.start, end: candidate.end, text: ending + candidate.indent });
-    }
-  }
-  return { text: applyReplacements(text, replacements), retry: false };
-}
-
-/** Returns safe separators and existing continuation indentation for a complete derivation. */
-function operandLayout(
-  text: string, tokens: readonly KdicToken[], declaration: Declaration,
-): DerivationLayout | undefined {
-  const { equalsIndex, endIndex } = declaration;
-  if (declaration.type.text === 'Structure' || equalsIndex === undefined || endIndex === undefined
-      || tokens[endIndex]?.text !== ';') { return undefined; }
-  let ruleIndex = equalsIndex + 1;
-  while (tokens[ruleIndex]?.text === '.') { ruleIndex++; }
-  if (tokens[ruleIndex]?.kind !== 'identifier' || tokens[ruleIndex + 1]?.text !== '('
-      || tokens[endIndex - 1]?.text !== ')') { return undefined; }
-
-  const layout: DerivationLayout = { breaks: [], continuations: [] };
-  const groups: OperandGroup[] = [];
-  for (let index = ruleIndex + 1; index < endIndex; index++) {
-    const token = tokens[index];
-    if (token.closed === false) { return undefined; }
-    if (token.kind !== 'symbol') { continue; }
-    if (token.text === '(' || token.text === '[') {
-      const next = tokens[index + 1];
-      const isCall = token.text === '(' && tokens[index - 1]?.kind === 'identifier';
-      const indent = isCall ? ' '.repeat(next.start - text.lastIndexOf('\n', next.start - 1) - 1) : undefined;
-      groups.push({ open: token.text, indent, outputs: false });
-    } else if (token.text === ')' || token.text === ']') {
-      if (groups.pop()?.open !== (token.text === ')' ? '(' : '[')) { return undefined; }
-      if (groups.length === 0 && index !== endIndex - 1) { return undefined; }
-    }
-    const group = groups[groups.length - 1];
-    if (group && token.text === ':') { group.outputs = true; }
-    if (group?.indent !== undefined && !group.outputs && (token.text === '(' || token.text === ',')) {
-      const next = tokens[index + 1];
-      if (next && ![',', ':', ')', ']'].includes(next.text)) {
-        addOperandBoundary(text, token, next, {
-          indent: group.indent, layout, wrap: groups.length === 1, statementEnd: tokens[endIndex].end,
-        });
-      }
-    }
-  }
-  return groups.length === 0 ? layout : undefined;
-}
-
-/** Records a same-line separator or the indentation of an existing continuation operand. */
-function addOperandBoundary(
-  text: string, token: KdicToken, next: KdicToken,
-  context: { indent: string; layout: DerivationLayout; wrap: boolean; statementEnd: number },
-): void {
-  const gap = text.slice(token.end, next.start);
-  if (context.wrap && token.text === ',' && /^[^\S\r\n]*$/.test(gap)) {
-    context.layout.breaks.push({
-      start: token.end, end: next.start, indent: context.indent, statementEnd: context.statementEnd,
-    });
-  } else {
-    const lineStart = text.lastIndexOf('\n', next.start - 1) + 1;
-    if (lineStart > token.end && /^[^\S\r\n]*$/.test(text.slice(lineStart, next.start))) {
-      context.layout.continuations.push({ start: lineStart, end: next.start, text: context.indent });
-    }
-  }
-}
-
-/** Selects operand boundaries on one line, greedily choosing the last one that fits. */
-function breaksForLine(
-  candidates: readonly OperandBreak[], line: { start: number; end: number }, maxLineLength: number,
-): OperandBreak[] {
-  const selected: OperandBreak[] = [];
-  let next = 0;
-  let start = line.start;
-  let indent = 0;
-  while (next < candidates.length && indent + line.end - start > maxLineLength) {
-    let chosen = next;
-    while (chosen + 1 < candidates.length
-        && indent + candidates[chosen + 1].start - start <= maxLineLength) { chosen++; }
-    const candidate = candidates[chosen];
-    selected.push(candidate);
-    start = candidate.end;
-    indent = candidate.indent.length;
-    next = chosen + 1;
-  }
-  return selected;
-}
-
-/** Splits source lines while assigning each line its original tokens and offsets. */
-function linesOf(text: string, tokens: readonly KdicToken[]): SourceLine[] {
+/** Assigns positioned tokens to lines and rejects ambiguous braces before generating any edits. */
+function sourceLines({ text, allTokens }: ScannedDocument, tabSize: number): SourceLine[] | undefined {
   const lines: SourceLine[] = [];
-  let tokenIndex = 0;
+  let depth = 0;
+  let cursor = 0;
   let start = 0;
-
-  while (true) {
+  while (start <= text.length) {
     const newline = text.indexOf('\n', start);
     const end = newline === -1 ? text.length : newline;
-    const lineTokens: KdicToken[] = [];
-    while (tokenIndex < tokens.length && tokens[tokenIndex].start < end) {
-      lineTokens.push(tokens[tokenIndex++]);
+    const tokens: KdicToken[] = [];
+    const before = depth;
+    while (cursor < allTokens.length && allTokens[cursor].start < end) {
+      const token = allTokens[cursor++];
+      tokens.push(token);
+      if (token.text === '{') { depth++; }
+      if (token.text === '}') { depth--; }
+      if (depth < 0 || depth > 2) { return undefined; }
     }
-    lines.push({ start, end, tokens: lineTokens });
-    if (newline === -1) { return lines; }
-    start = newline + 1;
+    const indentation = text.slice(start, tokens[0]?.start ?? end);
+    const original = [...indentation].reduce((width, ch) => width + (ch === '\t' ? tabSize : 1), 0);
+    const lineDepth = before - (tokens[0]?.text === '}' ? 1 : 0);
+    lines.push({ start, end, tokens, original, columns: lineDepth * tabSize, depth: lineDepth });
+    start = end + 1;
   }
+  return depth === 0 ? lines : undefined;
 }
 
-/** The indentation depth before each line, or undefined when braces are unbalanced. */
-function braceDepths(lines: readonly SourceLine[]): number[] | undefined {
-  const depths: number[] = [];
-  let depth = 0;
-
-  for (const line of lines) {
-    const code = line.tokens.filter(token => token.kind !== 'comment');
-    const first = code[0];
-    const lineDepth = first?.kind === 'symbol' && first.text === '}' ? depth - 1 : depth;
-    if (lineDepth < 0) { return undefined; }
-    depths.push(lineDepth);
-
-    for (const token of code) {
-      if (token.kind !== 'symbol') { continue; }
-      if (token.text === '{') { depth++; }
-      else if (token.text === '}') {
-        depth--;
-        if (depth < 0) { return undefined; }
+/** Keep relative indentation inside statements; type padding is not part of the statement's base indent. */
+function statementIndents(scan: ScannedDocument, lines: SourceLine[], tabSize: number): void {
+  const { document, tokens } = scan;
+  for (const dictionary of scan.structure.dictionaries) {
+    for (const statement of [...dictionary.declarations, ...dictionary.blocks]) {
+      const first = 'type' in statement ? statement.start
+        : statement.closeIndex !== undefined ? tokens[statement.closeIndex] : undefined;
+      if (!first || statement.endIndex === undefined) { continue; }
+      const end = tokens[statement.endIndex]?.text === ';' ? statement.endIndex : statement.endIndex - 1;
+      if (!tokens[end]) { continue; }
+      const startLine = document.positionAt(first.start).line;
+      const lastLine = document.positionAt(tokens[end].start).line;
+      const line = lines[startLine];
+      const padding = 'type' in statement && first === statement.type && first === line.tokens[0] ? 7 : 0;
+      const base = line.depth * tabSize;
+      const original = line.original - (line.original >= base + padding ? padding : 0);
+      if (first === line.tokens[0]) { line.columns = base + padding; }
+      for (let i = startLine + 1; i <= lastLine; i++) {
+        if (lines[i].tokens[0]?.kind !== 'comment') {
+          lines[i].columns = base + Math.max(0, lines[i].original - original);
+        }
       }
     }
   }
-  return depth === 0 ? depths : undefined;
+}
+
+/** Indents statements and separates full-line comment groups from the preceding declaration. */
+function indentLines(scan: ScannedDocument, lines: SourceLine[], tabSize: number): string {
+  const edits: Replacement[] = [];
+  statementIndents(scan, lines, tabSize);
+  lines.forEach((line, i) => {
+    const previous = lines[i - 1];
+    const separate = line.depth && isCommentOnly(line) && previous?.tokens.length && !isCommentOnly(previous);
+    const blank = separate ? lineEnding(scan.text, line.start - 1) : '';
+    addLineReplacements(scan.text, line, blank + ' '.repeat(line.columns), edits);
+  });
+  return applyReplacements(scan.text, edits);
+}
+
+/** Whether the line contains only a KDIC `//` comment. */
+function isCommentOnly(line: SourceLine): boolean {
+  return line.tokens.length === 1 && line.tokens[0].kind === 'comment' && line.tokens[0].text.startsWith('//');
+}
+
+/** Use the line's own newline, or the preceding newline on the last line. */
+function lineEnding(text: string, newline: number): string {
+  const at = newline === -1 ? text.lastIndexOf('\n') : newline;
+  return text[at - 1] === '\r' ? '\r\n' : '\n';
+}
+
+/** Walks input operands in source order. Only outer arguments wrap; all nested continuations align. */
+class CallLayout {
+  private readonly edits: Replacement[] = [];
+  private shiftedLine = -1;
+  private shift = 0;
+
+  constructor(private readonly scan: ScannedDocument, private readonly width: number) {}
+
+  /** No edit changes a token offset while another call is still being measured. */
+  wrap(): string {
+    for (const dictionary of this.scan.structure.dictionaries) {
+      for (const derivation of dictionary.derivations) { this.wrapDerivation(derivation); }
+    }
+    return applyReplacements(this.scan.text, this.edits);
+  }
+
+  /** Do not guess boundaries for incomplete or generated Structure expressions. */
+  private wrapDerivation({ owner, start, end }: Derivation): void {
+    const { tokens } = this.scan;
+    if (('type' in owner && owner.type.text === 'Structure') || tokens[end]?.text !== ';') { return; }
+    while (tokens[start]?.text === '.') { start++; }
+    const call = parseCall(tokens, start, end);
+    if (!call || call.closeIndex !== end - 1) { return; }
+    this.layout(call, tokens[end].end);
+  }
+
+  /** An outer break moves subsequent tokens on that source line, including the next nested call's anchor. */
+  private column(offset: number): number {
+    const { line, character } = this.scan.document.positionAt(offset);
+    return character + (line === this.shiftedLine ? this.shift : 0);
+  }
+
+  /** Establish a call's final first-operand column before descending into its arguments. */
+  private layout(call: RuleCall, statementEnd?: number): void {
+    const { tokens } = this.scan;
+    if (!call.args.length) { return; }
+    const indent = this.column(tokens[call.args[0].start].start);
+    for (const arg of call.args) {
+      const separator = tokens[arg.start - 1];
+      if (separator.text === ':' || arg.start === arg.end) { break; }
+      const next = tokens[arg.start];
+      const boundary = tokens[arg.end];
+      const end = statementEnd && boundary.text === ',' ? boundary.end : statementEnd;
+      this.placeOperand(separator, next, indent, end);
+      const input = arg.kind === 'upper' ? arg.argument : arg;
+      if (input.kind === 'call') { this.layout(input.call); }
+    }
+  }
+
+  /** Greedily keep each operand through its comma if it fits. Never replace intervening comments. */
+  private placeOperand(separator: KdicToken, next: KdicToken, indent: number, end?: number): void {
+    const { text, document } = this.scan;
+    const { line, character } = document.positionAt(next.start);
+    const start = next.start - character;
+    if (start > separator.end) {
+      if (!/^[ \t]*$/.test(text.slice(start, next.start))) { return; }
+      addReplacement(text, start, next.start, ' '.repeat(indent), this.edits);
+    } else {
+      if (!end || separator.text !== ',' || !/^[ \t]*$/.test(text.slice(separator.end, next.start))) { return; }
+      const limit = Math.min(end, start + document.lineAt(line).text.length);
+      if (this.column(limit) <= this.width) { return; }
+      const ending = lineEnding(text, text.indexOf('\n', next.start));
+      this.edits.push({ start: separator.end, end: next.start, text: ending + ' '.repeat(indent) });
+    }
+    this.shiftedLine = line;
+    this.shift = indent - character;
+  }
 }
 
 /** Adds edits for one line without changing its tokens or line ending. */
@@ -374,21 +253,17 @@ function addReplacement(
   if (text.slice(start, end) !== replacement) { replacements.push({ start, end, text: replacement }); }
 }
 
-/** The visual indentation width before a line's first token. */
-function indentationColumns(text: string, line: SourceLine, tabSize: number): number {
-  const first = line.tokens[0]?.start ?? line.end;
-  const prefix = text.slice(line.start, first).match(/^[^\S\r\n]*/)?.[0] ?? '';
-  return [...prefix].reduce((columns, character) => columns + (character === '\t' ? tabSize : 1), 0);
-}
-
-/** Applies non-overlapping whitespace edits from the end of the document. */
+/** Both phases emit ordered, disjoint edits. Each untouched slice is copied at most once per phase. */
 function applyReplacements(text: string, replacements: Replacement[]): string {
-  replacements.sort((left, right) => right.start - left.start);
-  let result = text;
-  for (const replacement of replacements) {
-    result = result.slice(0, replacement.start) + replacement.text + result.slice(replacement.end);
+  if (!replacements.length) { return text; }
+  const pieces: string[] = [];
+  let cursor = 0;
+  for (const edit of replacements) {
+    pieces.push(text.slice(cursor, edit.start), edit.text);
+    cursor = edit.end;
   }
-  return result;
+  pieces.push(text.slice(cursor));
+  return pieces.join('');
 }
 
 /** Confirms that formatting left every token and comment unchanged. */

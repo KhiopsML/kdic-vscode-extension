@@ -109,6 +109,10 @@ async function run() {
     'Dictionary D\n{\n           Numerical x = Sum(firstOperand,\n'
       + '                             secondOperand,\n                             thirdOperand);\n};',
     'the configured width controls wrapping');
+  maxLineLength = 45;
+  const nested = await format('Dictionary D {\r\nNumerical x = Sum(12345678, Product(1,\r\n2)); // keep\r\n};');
+  assert.ok(nested[0].newText.includes(`Product(1,\r\n${' '.repeat(37)}2)); // keep`));
+  assert.deepStrictEqual(await format(nested[0].newText), [], 'nested calls need no second edit');
   maxLineLength = undefined;
 
   const unbalanced = await format('Dictionary D\n{\nCategorical x;');

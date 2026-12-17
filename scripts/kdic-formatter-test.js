@@ -4,6 +4,9 @@
 const assert = require('assert');
 const { formatKdic } = require('../out/kdic-formatter');
 const { tokenizeKdic } = require('../out/kdic-lexer');
+const { validate } = require('../out/validator');
+const { RULE_MAPS } = require('../out/rule-maps');
+const { KdicTextDocument } = require('../out/kdic-text-document');
 
 const options = { tabSize: 4, insertSpaces: true };
 
@@ -103,6 +106,19 @@ assertFormatted(
 );
 
 const narrow = { ...options, maxLineLength: 50 };
+for (const [body, expected] of [
+  ['Numerical x = Sum(12345678, Product(1,\n2));',
+    `Numerical x = Sum(12345678,\n${' '.repeat(29)}Product(1,\n${' '.repeat(37)}2));`],
+  ['Numerical a; Numerical x = Sum(a, 1234567890, 2345678901);',
+    `Numerical a; Numerical x = Sum(a,\n${' '.repeat(42)}1234567890,\n${' '.repeat(42)}2345678901);`],
+]) {
+  const before = `Dictionary D {\n${body} // keep\n};`;
+  const after = `Dictionary D {\n           ${expected} // keep\n};`;
+  assertFormatted('final operand columns on first pass', before, after, { ...options, maxLineLength: 45 });
+  for (const source of [before, after]) {
+    assert.deepStrictEqual(validate(new KdicTextDocument(source), RULE_MAPS).filter(d => d.severity === 0), []);
+  }
+}
 assertFormatted(
   'wrap long derivations at outer operand boundaries',
   'Dictionary D {\nNumerical value = Sum(firstOperand, Product(secondOperand, thirdOperand), fourthOperand);\n};',
@@ -210,6 +226,11 @@ assertFormatted(
 
 assert.strictEqual(formatKdic('Dictionary D\n{\nNumerical x;\n', options), undefined, 'unclosed brace');
 assert.strictEqual(formatKdic('}\n', options), undefined, 'unmatched closing brace');
+assert.strictEqual(formatKdic('Dictionary D { { { } } };', options), undefined, 'ambiguous block nesting');
+assertFormatted('unknown call in a block derivation',
+  'Dictionary D {\n{\nNumerical a; <VarKey=1>\n} B = Mystery(first, second);\n};',
+  `Dictionary D {\n    {\n               Numerical a; <VarKey=1>\n    } B = Mystery(first,\n${' '.repeat(18)}second);\n};`,
+  { ...options, maxLineLength: 25 });
 assert.strictEqual(formatKdic('Dictionary D\r{\r};', options), undefined, 'isolated carriage return');
 
 const incomplete = 'Dictionary D\n{\nNumerical x = Product(\na,\nb\n};';

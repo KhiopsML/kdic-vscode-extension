@@ -43,10 +43,10 @@ The main sequence is 1 -> 2 -> 3 -> 4, then 5 and 6. Packages 7 and 8 are indepe
 
 ## 6. Format from syntax, independently of semantic validation
 
-- [ ] 6.1 Add a width-45 nested `Sum`/`Product` regression and a long derivation after another declaration on the same line. Assert first-pass alignment, identical second output, token/comment preservation and no new validation error.
-- [ ] 6.2 Replace duplicate statement and operand recognition with shared ranges for the current text. Keep layout decisions and the final token/comment equivalence check in the formatter. Test unknown rules, `Structure`, block derivations, incomplete input, ambiguous braces and isolated carriage returns without requiring valid semantics.
-- [ ] 6.3 Separate indentation, wrapping and edit application. Use final operand columns without an unbounded retry loop. Verify `scripts/kdic-formatter-test.js` and `scripts/kdic-formatting-provider-test.js`, including CRLF, comments and no second edit.
-- [ ] 6.4 Assemble ordered replacement fragments once per phase. Repeat 1.3 on the same machine, including already formatted controls. Record the before/after table and verify the 24k edited case improves and doubling from 8k to 16k no longer approaches quadrupling. Document layout invariants, not machine-specific timings, in the formatter.
+- [x] 6.1 Add a width-45 nested `Sum`/`Product` regression and a long derivation after another declaration on the same line. Assert first-pass alignment, identical second output, token/comment preservation and no new validation error.
+- [x] 6.2 Replace duplicate statement and operand recognition with shared ranges for the current text. Keep layout decisions and the final token/comment equivalence check in the formatter. Test unknown rules, `Structure`, block derivations, incomplete input, ambiguous braces and isolated carriage returns without requiring valid semantics.
+- [x] 6.3 Separate indentation, wrapping and edit application. Use final operand columns without an unbounded retry loop. Verify `scripts/kdic-formatter-test.js` and `scripts/kdic-formatting-provider-test.js`, including CRLF, comments and no second edit.
+- [x] 6.4 Assemble ordered replacement fragments once per phase. Repeat 1.3 on the same machine, including already formatted controls. Record the before/after table and verify the 24k edited case improves and doubling from 8k to 16k no longer approaches quadrupling. Document layout invariants, not machine-specific timings, in the formatter.
 
 ## 7. Prevent unapproved replacement (independent, urgent)
 
@@ -92,13 +92,13 @@ The main sequence is 1 -> 2 -> 3 -> 4, then 5 and 6. Packages 7 and 8 are indepe
 
 1.3: Median ms of five runs after two warmups, single Node process. `Dictionary D\n{\n`, one unindented `Numerical vN;\n` per variable (zero-based), `};\n`. Validation of a pre-indexed document (100 / 24k): 0.342 / 31.143. Registered mock provider at `Numerical result = Sum(|v0, 1);` added last, same sizes then 24k padded with one leading comment to 999,999 / 1,000,001 characters: 0.213 / 31.290 / 38.926 / 0.038. `v0` present only up to the cutoff. Formatting (tab size 4), edited / already formatted:
 
-| Variables | Baseline ms |
-| --- | ---: |
-| 100 | 0.329 / 0.235 |
-| 4k | 15.358 / 6.455 |
-| 8k | 158.703 / 14.504 |
-| 16k | 588.305 / 28.297 |
-| 24k | 1215.726 / 46.321 |
+| Variables | Baseline ms | Package 6 ms |
+| --- | ---: | ---: |
+| 100 | 0.329 / 0.235 | 0.179 / 0.131 |
+| 4k | 15.358 / 6.455 | 4.043 / 3.910 |
+| 8k | 158.703 / 14.504 | 9.108 / 7.209 |
+| 16k | 588.305 / 28.297 | 19.582 / 15.063 |
+| 24k | 1215.726 / 46.321 | 27.705 / 23.452 |
 
 2.3: 13 suites passed, same 65/3,376 with identical diagnostics. Initial validation 0.364 / 34.517 ms; fresh-process comparison against a separate baseline build showed 0.345 / 31.953 vs 0.315–0.338 / 30.691–31.218. Removing repeated line-end lookups yielded 0.373 / 29.874 ms.
 
@@ -118,3 +118,5 @@ The main sequence is 1 -> 2 -> 3 -> 4, then 5 and 6. Packages 7 and 8 are indepe
 4.4: Simulated uses across Sum / CopyBlock / Sum plus one excess message gave zero-based lines 2,4,2,2 before and 2,3,4,2 after. Real Khiops exited 0 and reported `Variable ghost not found`, `Sparse variable block ghost not found`, `Variable ghost not found` in that order, each in dictionary D, plus integrity errors. Both forms tested. 100 repeated messages over 100 Sum declarations: 24.950 to 0.514 ms (same warmup and median protocol).
 
 5: Registered BuildEntity initially returned 314 rules instead of three target variables. All suites pass after migration. Same four completion inputs as 1.3: 0.207 / 14.721 / 14.088 / 0.039 ms. The host check was added for the integrated run.
+
+6: Nested `2` initially moved from column 47 to 37 on a second pass, now 37 on the first pass. All suites passed. Same machine and inputs: 24k edited 43.9x faster; 8k to 16k ratio 2.15 vs 3.71. Validation 0.203 / 15.016 ms; completion 0.116 / 14.024 / 14.628 / 0.039 ms.

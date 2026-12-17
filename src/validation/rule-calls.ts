@@ -1,7 +1,7 @@
 /** Type checks of the rule calls of derivations: return types against variables, arguments against parameters. */
 import { tokenName, type KdicToken } from '../kdic-lexer';
 import { isConcreteType, parameterTypeAt, type RuleMaps } from '../rule-maps';
-import { constantType, isSymbol, parseCall, type Argument, type RuleCall, type UpperArgument } from './call-tree';
+import { constantType, parseCall, type Argument, type RuleCall, type UpperArgument } from './call-tree';
 import {
   ancestorOf, createScopeContext, describeArgument, describeCall, dictionaryScope, mappedOutputScope,
   targetDictionaryScope, type CallDescription, type Scope, type ScopeContext,
@@ -101,7 +101,7 @@ function checkCall(call: RuleCall, scope: Scope | undefined, anchor: Scope | und
   const description = describeCall(call, scope, anchor, context);
 
   call.args.forEach((arg, position) => {
-    const argument = describeArgument(call, description, position, scope, anchor, context);
+    const argument = describeArgument(description, position);
     const slot: Slot = { ruleName: call.rule.text, position, expected: argument.expected };
 
     if (arg.kind === 'upper') {
@@ -147,7 +147,6 @@ function argumentType(
 /** What the checks of the target names of a call need: where its operands and its names are resolved. */
 interface MappingSite {
   call: RuleCall;
-  scope: Scope;
   target: Scope;
   description: CallDescription;
 }
@@ -166,11 +165,11 @@ function checkOutputCount(call: RuleCall, separator: KdicToken, { rules, out }: 
 }
 
 /** The type of the source operand mapped to the target name at `position`, for a rule that maps them in order. */
-function mappedSourceType({ call, scope, description }: MappingSite, position: number, context: CallContext): string | undefined {
+function mappedSourceType({ call, description }: MappingSite, position: number, context: CallContext): string | undefined {
   const from = context.rules.mappedInputsFrom.get(call.rule.text);
   const source = from === undefined ? undefined : call.args[from + position];
   if (from === undefined || !source) { return undefined; }
-  const operand = describeArgument(call, description, from + position, scope, scope, context);
+  const operand = describeArgument(description, from + position);
   return argumentType(source, operand.scope, operand.anchor, context);
 }
 
@@ -208,26 +207,19 @@ function checkOutputNames(declaration: Declaration | undefined, call: RuleCall, 
   const target = declaration && targetDictionaryScope(declaration, context, scope);
   if (!target || !call.outputSeparator) { return; }
   checkOutputCount(call, call.outputSeparator, context);
-  const site: MappingSite = { call, scope, target, description: describeCall(call, scope, scope, context) };
+  const site: MappingSite = { call, target, description: describeCall(call, scope, scope, context) };
   call.outputNames?.forEach((token, position) => checkOutputName(site, token, position, context));
 }
 
 /** Checks every derivation of a dictionary: `= rule(…)`, with the rules nested in it. */
 function checkDictionaryCalls(dictionary: Dictionary, tokens: readonly KdicToken[], context: CallContext): void {
   const scope = dictionaryScope(dictionary, context);
-  // Only a derivation written right after the variable's name has a return type to compare with.
-  const derived = new Map(dictionary.declarations
-    .filter(declaration => declaration.equalsIndex === declaration.nameIndex + 1)
-    .map(declaration => [declaration.equalsIndex, declaration]));
-
-  for (let index = dictionary.openIndex + 1; index < dictionary.closeIndex; index++) {
-    if (!isSymbol(tokens[index], '=')) { continue; }
-    if (tokens[index + 1]?.kind !== 'identifier' || !isSymbol(tokens[index + 2], '(')) { continue; }
-    const call = parseCall(tokens, index + 1, dictionary.closeIndex, { outputRules: context.rules.outputTypes });
+  for (const { owner, start, end } of dictionary.derivations) {
+    const call = parseCall(tokens, start, end, { outputRules: context.rules.outputTypes });
     if (!call) { continue; }
 
     if (context.rules.unverifiedRules.has(call.rule.text)) { continue; }
-    const declaration = derived.get(index);
+    const declaration = 'type' in owner && owner.equalsIndex === owner.nameIndex + 1 ? owner : undefined;
     if (declaration) { checkReturnType(declaration, call, context); }
     checkOutputNames(declaration, call, scope, context);
     checkCall(call, scope, scope, context);

@@ -30,6 +30,7 @@ export interface ScopeContext {
   names: Map<Dictionary, Pick<Scope, 'variables' | 'blocks'>>;
 }
 
+/** Indexes the dictionaries once per operation; name maps are built only for visited scopes. */
 export function createScopeContext(structure: Structure, rules: RuleMaps): ScopeContext {
   return { rules, dictionaries: dictionariesByName(structure), names: new Map() };
 }
@@ -116,6 +117,10 @@ function hasRegisteredArguments(call: RuleCall, paramTypes: readonly string[]): 
 
 /** What is known of a call: the parameters it can be matched with by position, and its secondary scope. */
 export interface CallDescription {
+  call: RuleCall;
+  scope: Scope | undefined;
+  anchor: Scope | undefined;
+  context: ScopeContext;
   paramTypes: readonly string[] | undefined;
   isRelational: boolean;
   tableScopes: ReadonlyMap<number, Scope | undefined>;
@@ -143,7 +148,7 @@ export function describeCall(
   }
   const tableScopes = new Map([...tableArguments].map(index =>
     [index, tableArgumentScope(call, index, scope, anchor, context)] as const));
-  return { paramTypes, isRelational, tableScopes };
+  return { call, scope, anchor, context, paramTypes, isRelational, tableScopes };
 }
 
 /** What a call says of the argument at a position: the type it expects there, and the scope it is written in. */
@@ -160,11 +165,8 @@ export interface ArgumentDescription {
  * same scope or, for those documented as secondary, in the dictionary of its first operand's table, and
  * everything inside such an operand is too.
  */
-export function describeArgument(
-  call: RuleCall, description: CallDescription, position: number,
-  scope: Scope | undefined, anchor: Scope | undefined, context: ScopeContext,
-): ArgumentDescription {
-  const { paramTypes, isRelational, tableScopes } = description;
+export function describeArgument(description: CallDescription, position: number): ArgumentDescription {
+  const { call, scope, anchor, context, paramTypes, isRelational, tableScopes } = description;
   const expected = (paramTypes && parameterTypeAt(paramTypes, position)) ?? 'any';
   const parameterScopes = context.rules.paramScopes.get(call.rule.text);
   const varargs = paramTypes?.indexOf('...') ?? -1;
@@ -176,4 +178,11 @@ export function describeArgument(
     : tableArgument === undefined ? kind === 'current' ? scope : undefined
       : tableScopes.get(tableArgument);
   return { expected, scope: argumentScope, anchor: tableArgument === undefined ? argumentScope && anchor : argumentScope };
+}
+
+/** Dots count from the written scope even when an enclosing call has itself moved up. */
+export function operandScope(argument: ArgumentDescription, dots: number): Scope | undefined {
+  if (!dots) { return argument.scope; }
+  const upper = ancestorOf(argument.anchor, dots);
+  return upper === 'beyond' ? undefined : upper;
 }

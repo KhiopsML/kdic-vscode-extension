@@ -66,6 +66,13 @@ export interface DictionaryHeader {
   valid: boolean;
 }
 
+/** Significant tokens `[start, end)` after an assignment, in a variable or a block. */
+export interface Derivation {
+  owner: Declaration | VariableBlock;
+  start: number;
+  end: number;
+}
+
 /** A top-level `{ … }` block together with the header that precedes it. */
 export interface Dictionary {
   /** Non-metadata tokens since the previous dictionary: `Root Dictionary Name (keys)`. */
@@ -79,6 +86,8 @@ export interface Dictionary {
   declarations: Declaration[];
   /** Variable blocks in source order, including incomplete ones. */
   blocks: VariableBlock[];
+  /** Assignments in source order, excluding metadata and external keys. */
+  derivations: Derivation[];
 }
 
 /** What the token scan learns about the document's overall shape. */
@@ -261,6 +270,7 @@ class StructureScanner {
   /** Updates the state with the token at `index`. */
   private visit(index: number): void {
     const token = this.tokens[index];
+    if (this.groupDepth && this.dictionary && token.kind === 'identifier') { this.recoverStatement(index); }
     const symbol = token.kind === 'symbol' ? token.text : undefined;
     if (symbol && this.visitBracket(symbol, index)) { return; }
 
@@ -271,6 +281,29 @@ class StructureScanner {
     else if (symbol === ';') { this.visitSemicolon(index); }
     else if (this.block?.closeIndex !== undefined) { this.visitBlockTail(index); }
     else { this.visitStatementToken(index); }
+  }
+
+  /** A newline alone cannot end an open call. A complete declaration head or new header can. */
+  private recoverStatement(index: number): void {
+    const { tokens } = this;
+    if (this.braceDepth !== 1 || (!this.pending && !this.block)) { return; }
+    const keyword = index + (tokens[index].text === 'Root' ? 1 : 0);
+    const header = tokens[keyword]?.text === 'Dictionary' && isNameToken(tokens[keyword + 1])
+      && ['{', '('].includes(tokens[keyword + 2]?.text);
+    if (!header) {
+      const name = declarationHeadEnd(tokens, index);
+      if (name < 0 || !isNameToken(tokens[name]) || ![';', '=', '['].includes(tokens[name + 1]?.text)) { return; }
+    }
+    this.endWithoutSemicolon(index);
+    this.endBlockTail(index);
+    this.groupDepth = 0;
+    this.statementStart = true;
+    if (header) {
+      this.dictionary!.closeIndex = index;
+      this.dictionary = undefined;
+      this.braceDepth = 0;
+      this.headerStart = index;
+    }
   }
 
   /** Handles a bracket; false for any other symbol. */
@@ -308,7 +341,7 @@ class StructureScanner {
     }
     this.dictionary = {
       headerTokens, header: parseHeader(headerTokens),
-      openIndex, closeIndex: this.tokens.length, declarations: [], blocks: [],
+      openIndex, closeIndex: this.tokens.length, declarations: [], blocks: [], derivations: [],
     };
     this.structure.dictionaries.push(this.dictionary);
   }
@@ -343,13 +376,21 @@ class StructureScanner {
 
   /** The `=` of a derivation: that of the declaration being read, or of a variable block's tail. */
   private visitEquals(index: number): void {
-    if (this.pending) { this.pending.equalsIndex = index; }
+    if (this.pending) { this.pending.equalsIndex ??= index; }
     else if (this.block?.closeIndex !== undefined) { this.block.equalsIndex ??= index; }
+  }
+
+  /** Only the owner knows whether `=` starts a derivation; never infer one by searching the text. */
+  private finish(owner: Declaration | VariableBlock, end: number): void {
+    owner.endIndex = end;
+    if (owner.equalsIndex !== undefined) {
+      this.dictionary!.derivations.push({ owner, start: owner.equalsIndex + 1, end });
+    }
   }
 
   /** A `;` ends the declaration being read, or a variable block's tail, and starts a new statement. */
   private visitSemicolon(index: number): void {
-    if (this.pending) { this.pending.endIndex = index; }
+    if (this.pending) { this.finish(this.pending, index); }
     this.endBlockTail(index);
     this.pending = undefined;
     this.statementStart = true;
@@ -358,7 +399,7 @@ class StructureScanner {
   /** A terminator, a new statement or the end of the dictionary ends a closed block's tail. */
   private endBlockTail(index: number): void {
     if (this.block?.closeIndex === undefined) { return; }
-    this.block.endIndex = index;
+    this.finish(this.block, index);
     this.block = undefined;
   }
 
@@ -439,7 +480,7 @@ class StructureScanner {
   private endWithoutSemicolon(endIndex: number): void {
     const { pending } = this;
     if (!pending) { return; }
-    pending.endIndex = endIndex;
+    this.finish(pending, endIndex);
     this.issues.push({ start: pending.start.start, missingTerminator: true });
     this.pending = undefined;
   }

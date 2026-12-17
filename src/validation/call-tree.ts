@@ -17,7 +17,9 @@ export type Argument =
   // Anything else: left to Khiops.
   | { kind: 'other' };
 
+/** A reference without a scope prefix. */
 export interface VariableArgument { kind: 'variable'; token: KdicToken }
+/** A nested rule used as an input. */
 export interface CallArgument { kind: 'call'; call: RuleCall }
 
 /** A variable or call written with the scope operator: `.name`, `..name`, `.rule(…)`. Each dot goes one scope up. */
@@ -30,7 +32,10 @@ export interface UpperArgument {
 /** A call `rule(argument, …)` and its arguments. */
 export interface RuleCall {
   rule: KdicToken;
-  args: Argument[];
+  /** Half-open significant-token spans include leading dots and unclassified syntax. */
+  args: (Argument & { start: number; end: number })[];
+  /** Top-level commas and colons, including those between target names. */
+  separators: number[];
   /** Target variable names after the `:` of an instance-building rule; undefined when there is no mapping. */
   outputNames?: KdicToken[];
   /** The `:` separating source operands from target variable names. */
@@ -66,7 +71,7 @@ interface ParseState {
   limit: number;
   /** A call that runs into `limit` is read as open, with the arguments written so far, instead of failing. */
   allowOpen: boolean;
-  /** The rules whose `:` starts target names; any rule when undefined. */
+  /** Only the designated rules interpret a colon as a target mapping. */
   outputRules?: { has(rule: string): boolean };
 }
 
@@ -76,35 +81,37 @@ interface ParseState {
  */
 function parseOperand(state: ParseState, start: number, depth: number): { argument: Argument; next: number } | undefined {
   const { tokens, limit } = state;
-  if (tokens[start]?.kind === 'identifier' && isSymbol(tokens[start + 1], '(')) {
+  if (start + 1 < limit && tokens[start]?.kind === 'identifier' && isSymbol(tokens[start + 1], '(')) {
     const call = parseCallAt(state, start, depth + 1);
     if (!call) { return undefined; }
     if (call.open) { return { argument: { kind: 'call', call }, next: limit }; }
     const next = call.closeIndex + 1;
-    if (isSymbol(tokens[next], ',') || isSymbol(tokens[next], ':') || isSymbol(tokens[next], ')')) {
+    if (next === limit || isSymbol(tokens[next], ',') || isSymbol(tokens[next], ':') || isSymbol(tokens[next], ')')) {
       return { argument: { kind: 'call', call }, next };
     }
   }
 
-  // Not a call: skip to the separator, over any parentheses of its own.
-  let nesting = 0;
+  // A bracketed list or an unclassified expression may have separators of its own.
+  const closers: string[] = [];
   for (let index = start; index < limit; index++) {
     const token = tokens[index];
     if (endsStatement(token)) { return undefined; }
-    if (isSymbol(token, '(')) { nesting++; }
-    else if (isSymbol(token, ')') && nesting > 0) { nesting--; }
-    else if (isSymbol(token, ')') || ((isSymbol(token, ',') || isSymbol(token, ':')) && nesting === 0)) {
+    if (isSymbol(token, '(')) { closers.push(')'); }
+    else if (isSymbol(token, '[')) { closers.push(']'); }
+    else if (!closers.length && [')', ',', ':'].includes(token.text)) {
       return { argument: parseLeaf(tokens, start, index), next: index };
+    } else if (isSymbol(token, ')') || isSymbol(token, ']')) {
+      if (closers.pop() !== token.text) { return undefined; }
     }
   }
-  return undefined;
+  return state.allowOpen && start < limit ? { argument: parseLeaf(tokens, start, limit), next: limit } : undefined;
 }
 
 /** Parses an argument: an operand, possibly behind the dots of the scope operator. */
 function parseArgument(state: ParseState, start: number, depth: number): { argument: Argument; next: number } | undefined {
   const { tokens } = state;
   let dots = 0;
-  while (isSymbol(tokens[start + dots], '.')) { dots++; }
+  while (start + dots < state.limit && isSymbol(tokens[start + dots], '.')) { dots++; }
   const parsed = parseOperand(state, start + dots, depth);
   if (!parsed || dots === 0) { return parsed; }
 
@@ -117,54 +124,56 @@ function parseArgument(state: ParseState, start: number, depth: number): { argum
  * Reads the target names that follow the `:` at index `colon`, up to the `)` that closes the call. They are
  * names, not operands: `rule(a, b : x, y)` has two arguments and two target names.
  */
-function parseOutputs(state: ParseState, rule: KdicToken, args: Argument[], colon: number): RuleCall | undefined {
+function parseOutputs(state: ParseState, call: RuleCall, colon: number): RuleCall | undefined {
   const { tokens, limit, allowOpen } = state;
-  const outputNames: KdicToken[] = [];
-  const outputSeparator = tokens[colon];
+  call.outputNames = [];
+  call.outputSeparator = tokens[colon];
+  call.separators.push(colon);
   let cursor = colon + 1;
   while (cursor < limit) {
-    if (isSymbol(tokens[cursor], ')')) { return { rule, args, outputNames, outputSeparator, closeIndex: cursor }; }
+    if (isSymbol(tokens[cursor], ')')) { return { ...call, closeIndex: cursor }; }
     const name = tokens[cursor];
     if (!isNameToken(name)) { return undefined; }
-    outputNames.push(name);
+    call.outputNames.push(name);
     cursor++;
-    if (isSymbol(tokens[cursor], ')')) { return { rule, args, outputNames, outputSeparator, closeIndex: cursor }; }
+    if (cursor === limit) { break; }
+    if (isSymbol(tokens[cursor], ')')) { return { ...call, closeIndex: cursor }; }
     if (!isSymbol(tokens[cursor], ',')) { return undefined; }
+    call.separators.push(cursor);
     cursor++;
   }
-  return allowOpen ? { rule, args, outputNames, outputSeparator, closeIndex: limit, open: true } : undefined;
+  return allowOpen ? { ...call, open: true } : undefined;
 }
 
 /** Parses the call whose name is at `index`, followed by `(`: its arguments, then its target names if it has any. */
 function parseCallAt(state: ParseState, index: number, depth: number): RuleCall | undefined {
   const { tokens, limit, allowOpen } = state;
-  if (depth > MAX_NESTING) { return undefined; }
+  if (depth > MAX_NESTING || index + 1 >= limit || tokens[index]?.kind !== 'identifier'
+    || !isSymbol(tokens[index + 1], '(')) { return undefined; }
   const rule = tokens[index];
-  const hasOutputs = state.outputRules?.has(rule.text) ?? true;
-  const args: Argument[] = [];
+  const hasOutputs = state.outputRules?.has(rule.text);
+  const call: RuleCall = { rule, args: [], separators: [], closeIndex: limit };
   let cursor = index + 2;
-  if (isSymbol(tokens[cursor], ')')) { return { rule, args, closeIndex: cursor }; }
   while (cursor < limit) {
-    if (hasOutputs && isSymbol(tokens[cursor], ':')) { return parseOutputs(state, rule, args, cursor); }
+    if (isSymbol(tokens[cursor], ')')) { return { ...call, closeIndex: cursor }; }
+    if (hasOutputs && isSymbol(tokens[cursor], ':')) { return parseOutputs(state, call, cursor); }
 
     const parsed = parseArgument(state, cursor, depth);
     if (!parsed) { return undefined; }
-    args.push(parsed.argument);
-    if (isSymbol(tokens[parsed.next], ')')) { return { rule, args, closeIndex: parsed.next }; }
-    if (parsed.next === limit) { return allowOpen ? { rule, args, closeIndex: limit, open: true } : undefined; }
-    // A `:` that does not start target names (an unregistered rule) is skipped like a `,`.
-    if (isSymbol(tokens[parsed.next], ':')) { cursor = parsed.next + (hasOutputs ? 0 : 1); }
-    else if (isSymbol(tokens[parsed.next], ',')) { cursor = parsed.next + 1; }
-    else { return undefined; }
+    call.args.push({ ...parsed.argument, start: cursor, end: parsed.next });
+    cursor = parsed.next;
+    if (cursor === limit || isSymbol(tokens[cursor], ')')) { continue; }
+    if (hasOutputs && isSymbol(tokens[cursor], ':')) { return parseOutputs(state, call, cursor); }
+    call.separators.push(cursor++);
   }
-  return allowOpen ? { rule, args, closeIndex: limit, open: true } : undefined;
+  return allowOpen ? { ...call, open: true } : undefined;
 }
 
 /** How `parseCall` reads a call. */
 export interface ParseOptions {
-  /** Read a call that runs into `limit`, which must be the end of the tokens, as open (see `RuleCall.open`). */
+  /** Read a call that runs into the exclusive prefix boundary `limit` as open. */
   allowOpen?: boolean;
-  /** The rules whose `:` starts target names; any rule when undefined. */
+  /** Only the designated rules interpret a colon as a target mapping. */
   outputRules?: { has(rule: string): boolean };
 }
 

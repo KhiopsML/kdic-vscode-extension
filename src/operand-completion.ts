@@ -64,13 +64,11 @@ export function keyVariablesAt(text: string, offset: number): OperandVariables |
  */
 export function operandVariablesAt(text: string, offset: number, rules: RuleMaps): OperandVariables | undefined {
   const partial = partialOperand(text.slice(Math.max(0, offset - 400), offset));
-  const { tokens, structure } = scanDocument(text);
-
-  const site = operandSiteAt(structure, tokens, rules, offset - partial.length, partial.dots);
+  const site = operandSiteAt(scanDocument(text), rules, offset - partial.length, partial.dots);
   if (!site?.scope) { return undefined; }
   return {
     variables: [...site.scope.variables.values()].filter(declaration => declaration !== site.defined),
-    blocks: [...site.scope.blocks.values()].filter(block => block !== site.defined),
+    blocks: site.kind === 'output' ? [] : [...site.scope.blocks.values()].filter(block => block !== site.defined),
     expected: site.expected,
     label: site.scope.label,
   };

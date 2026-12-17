@@ -97,4 +97,24 @@ assert.deepStrictEqual(parseKhiopsErrorLocations([
   notFound('ghost', 'Purchase'),
 ].join('\n'), secondaryText).map(location => location.line), [4, 6, 4, 5, 7, 5]);
 
+const repeatedText = `Dictionary D
+{
+ Numerical a = Sum(ghost, 1);
+ { Numerical m; <VarKey=1> } B = CopyBlock(ghost);
+ Numerical b = Sum(ghost, 1);
+};`;
+const missing = notFound('ghost', 'D');
+const block = 'Khiops.log\terror : Operand NumericalBlock ghost : Sparse variable block ghost not found (in dictionary D)';
+for (const middle of [missing, block]) {
+  const output = [missing, 'error : Line 12 : explicit', middle, missing, missing].join('\n');
+  assert.deepStrictEqual(parseKhiopsErrorLocations(output, repeatedText).map(location => location.line), [2, 11, 3, 4, 2]);
+}
+assert.strictEqual(parseKhiopsErrorLocations(missing, repeatedText)[0].line, 2, 'a fresh native result starts over');
+const recovered = `Dictionary D {
+ Continuous bad = Sum(ghost, 1);
+ Numerical unfinished = Sum(ghost,
+ Numerical next = Sum(ghost, 2);
+};`;
+assert.strictEqual(parseKhiopsErrorLocations(missing, recovered)[0].line, 3, 'only parsed, complete calls count');
+
 console.log('Khiops output parsing tests passed.');

@@ -255,6 +255,13 @@ To also check the extension on a directory of real dictionaries (for example the
 | `scripts/` | Unit tests (`npm test`), smoke-test CLI, VS Code host tests |
 | `openspec/specs/` | Behavior specifications |
 
+The document scan records variable and block derivations in source order, not call trees. Validation
+and native error location parse those same ranges on demand. The call parser keeps operand boundaries
+even for unknown rules or expressions it cannot classify. Completion can stop at the cursor with a
+call open; validation checks closed calls only. The rule catalogue determines which colons introduce
+outputs, and the scope resolver leaves ambiguous dictionaries unresolved even if the expected type is
+known. No scan or reference index survives the request.
+
 `.github/copilot-instructions.md` describes the modules and the validation pipeline in more detail.
 Run `node scripts/smoke-test.js [--errors-only] [directory]` after `npm run compile` to validate every `.kdic` file of a directory.
 

@@ -882,11 +882,49 @@ function testDerivationConstants() {
   assertDiagnostic('malformed numeric input before output operands', 'Dictionary Records\n{\n Table(Records) output = BuildDummyTable(1e+ : first);\n};', 'Invalid numerical constant');
 }
 
+/** Only definite statement boundaries recover an unfinished derivation. */
+function testDerivationRanges() {
+  const text = `Dictionary D {
+ Numerical a; <Label="x=y">
+ Numerical b = Sum(a,
+ { Numerical m; <VarKey = 1> } B = CopyBlock(X);
+ Numerical c = Sum(
+   a, 1);
+ Numerical d = Sum(a,
+ Numerical e = Concat("x", "y");
+ Numerical f = Sum(
+Dictionary Next { Numerical g = Sum(1, 2); };`;
+  const { tokens, structure } = scanDocument(text);
+  const [first, second] = structure.dictionaries;
+  const ranges = dictionary => dictionary.derivations.map(({ owner, start, end }) =>
+    [owner.nameText, tokens.slice(start, end).map(token => token.text).join('')]);
+  assert.deepStrictEqual(ranges(first), [['b', 'Sum(a,'], ['B', 'CopyBlock(X)'], ['c', 'Sum(a,1)'],
+    ['d', 'Sum(a,'], ['e', 'Concat("x","y")'], ['f', 'Sum(']]);
+  assert.deepStrictEqual(ranges(second), [['g', 'Sum(1,2)']]);
+  assertDiagnostic('type check after open call', text, "'Concat' returns 'Categorical'");
+  const legacy = diagnosticsFor('Dictionary D\n{\n Continuous count = TableCount(Services);\n};');
+  assert.deepStrictEqual(legacy.map(d => d.message), ["'Continuous' is not a type: a declaration starts with 'Unused' or a type."]);
+}
+
 function testRuleCallOutputMappings() {
   const parse = text => {
     const tokens = tokenizeKdic(text);
-    return parseCall(tokens, 0, tokens.length);
+    return parseCall(tokens, 0, tokens.length, { outputRules: new Set(['BuildRule']) });
   };
+  const source = 'Mystery([a,b], "a" + "b", .Inner(`x,y`, ":") : z)';
+  const tokens = tokenizeKdic(source);
+  const spans = call => call.args.map(({ start, end }) => source.slice(tokens[start].start, tokens[end - 1].end));
+  const ordinary = parse(source);
+  assert.deepStrictEqual(spans(ordinary), ['[a,b]', '"a" + "b"', '.Inner(`x,y`, ":")', 'z']);
+  assert.deepStrictEqual(ordinary.separators.map(i => tokens[i].start),
+    [source.indexOf('],') + 1, source.indexOf('", .') + 1, source.lastIndexOf(':')]);
+  assert.strictEqual(ordinary.outputSeparator, undefined);
+  const nested = ordinary.args[2].argument.call;
+  assert.deepStrictEqual(spans(nested), ['`x,y`', '":"']);
+  const open = parseCall(tokens, 0, nested.closeIndex, { allowOpen: true });
+  assert.ok(open.open && open.args[2].argument.call.open);
+  assert.deepStrictEqual(spans(open.args[2].argument.call), spans(nested));
+  assert.strictEqual(parse('F('.repeat(102) + 'a' + ')'.repeat(102)), undefined);
   const unmapped = parse('BuildRule(source)');
   assert.ok(unmapped);
   assert.strictEqual(unmapped.outputNames, undefined);
@@ -901,6 +939,7 @@ function testRuleCallOutputMappings() {
   assert.deepStrictEqual(mapped.args.map(argument => argument.kind), ['variable', 'call']);
   assert.deepStrictEqual(mapped.outputNames.map(token => token.text), ['`target field`', 'other']);
   assert.strictEqual(mapped.outputSeparator.text, ':');
+  assert.deepStrictEqual(mapped.separators, [3, 10, 12]);
 
   const quotedColon = parse('Rule("value:still input")');
   assert.ok(quotedColon);
@@ -1287,6 +1326,7 @@ function run() {
   testScopeOperator();
   testDictionaryKeysAndNames();
   testDerivationConstants();
+  testDerivationRanges();
   testRuleCallOutputMappings();
   testDerivationArgumentScopes();
   testMultipleTableArgumentScopes();

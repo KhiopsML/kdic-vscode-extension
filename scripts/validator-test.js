@@ -319,6 +319,16 @@ Dictionary Events
 }
 
 function testDeclarationTerminators() {
+  const unfinished = createDocument('Dictionary Main\n{\n Numerical a // note\n Numerical b\n};');
+  for (const cursor of [2, 3]) {
+    assert.deepStrictEqual(validate(unfinished, rules, cursor).map(d => [d.line, d.message]),
+      [[cursor === 2 ? 3 : 2, "Missing ';' at end of variable declaration."]]);
+  }
+  const header = 'Dictionary Main (id, // unfinished\n{\n Categorical id;\n};';
+  assert.deepStrictEqual(diagnosticsFor(header).filter(d => !d.severity).map(d => [d.line, d.col, d.message]),
+    [[0, 16, "Unclosed '('."]]);
+  assertNoDiagnostics('quoted comment markers and forward reference',
+    'Dictionary Main\n{\n Categorical x = Concat(`a``//b`, "a""//b"); // end\n Categorical `a``//b`;\n};');
   const missing = `Dictionary Records
 {
     Numerical result = Sum(

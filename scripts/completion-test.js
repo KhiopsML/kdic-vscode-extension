@@ -261,6 +261,13 @@ const tests = [
       assert.ok(labels.includes('age') && !labels.includes('id'), prefix);
     }
   }],
+  ['an open nested call sees later declarations past a comment and an unfinished quote', () => {
+    const before = 'Dictionary Main\n{\n Categorical x = Concat("a""//b", // )\n';
+    const after = 'b`));\n Unused Categorical `a``b`;\n Numerical number;\n};';
+    const items = completionItems('    Concat(`a``', before, after).filter(item => item.kind === 6);
+    assert.deepStrictEqual(items.map(item => item.label), ['a`b']);
+    assert.strictEqual(items[0].insertText, '`a``b`');
+  }],
   ['variables of the table of the first operand', () => {
     const items = completionItems('Numerical x = TableMean(other, ', VARIABLES.before, VARIABLES.after);
     const variables = items.filter(item => item.kind === 6);
@@ -354,6 +361,7 @@ Dictionary Other { Categorical other; };`;
     const after = '\n{\n Categorical id;\n Categorical code;\n};';
     assert.deepStrictEqual(completions('Dictionary Main (id,', '', after), ['code']);
     assert.deepStrictEqual(completions('Dictionary Main (', '', after), ['id', 'code']);
+    assert.deepStrictEqual(completions('  co', 'Root Dictionary Main (id, // first key\n', after), ['code']);
   }],
   ['dictionary keys exclude other listed fields and replace quoted prefixes', () => {
     const after = '`, code) { Categorical id; Categorical code; Categorical `name with spaces`; };';

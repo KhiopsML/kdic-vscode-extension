@@ -11,6 +11,7 @@ const { buildRuleMaps } = require(path.join(__dirname, '..', 'out', 'rule-maps.j
 const { stripLineComments, extractDictionaryNames } = require(path.join(__dirname, '..', 'out', 'kdic-syntax.js'));
 const { tokenizeKdic } = require(path.join(__dirname, '..', 'out', 'kdic-lexer.js'));
 const { parseCall } = require(path.join(__dirname, '..', 'out', 'validation', 'call-tree.js'));
+const { scanDocument } = require('../out/validation/scan-document');
 const { KdicTextDocument } = require(path.join(__dirname, '..', 'out', 'kdic-text-document.js'));
 const { formatsOf, isValidFormat } = require(path.join(__dirname, '..', 'out', 'date-time-formats.js'));
 const { FORMAT_METADATA_KEYS } = require(path.join(__dirname, '..', 'out', 'kdic-syntax.js'));
@@ -72,6 +73,23 @@ function testCommentHelpers() {
     [...extractDictionaryNames('// Dictionary Phantom\nDictionary Real {')],
     ['Real'],
   );
+}
+
+/** Source offsets refer to the same text even when comments are omitted from the parser's indices. */
+function testSharedScan() {
+  const text = 'Dictionary D\r\n{\r\n // skip\r\n Numerical `a``//b`; // skip\r\n <Label="a""//b">\r\n <Bad=>\r\n};';
+  const document = new KdicTextDocument(text);
+  const scan = scanDocument(document);
+  assert.strictEqual(scan.document, document);
+  assert.deepStrictEqual(scan.allTokens.filter(t => t.kind === 'comment').map(t => t.text), ['// skip\r', '// skip\r']);
+  const [declaration] = scan.structure.dictionaries[0].declarations;
+  assert.strictEqual(scan.tokens[declaration.nameIndex].start, text.indexOf('`a'));
+  assert.strictEqual(declaration.nameText, 'a`//b');
+  const tag = scan.metadata.tagByStart.get(declaration.endIndex + 1);
+  assert.strictEqual(tag.value.start, text.indexOf('"a'));
+  assert.deepStrictEqual(scanDocument(text).structure, scan.structure);
+  assert.deepStrictEqual(validate(document, rules).map(d => [d.line, d.col, d.endCol, d.message]),
+    [[5, 1, 2, 'Invalid or unclosed metadata.']]);
 }
 
 function testLexicalTokens() {
@@ -320,6 +338,9 @@ Dictionary Events
 
 function testDeclarationTerminators() {
   const unfinished = createDocument('Dictionary Main\n{\n Numerical a // note\n Numerical b\n};');
+  const scan = scanDocument(unfinished);
+  assert.deepStrictEqual(scan.structure.dictionaries[0].declarations.map(d => d.nameText), ['a', 'b']);
+  assert.deepStrictEqual(scan.issues.map(issue => unfinished.positionAt(issue.start).line), [2, 3]);
   for (const cursor of [2, 3]) {
     assert.deepStrictEqual(validate(unfinished, rules, cursor).map(d => [d.line, d.message]),
       [[cursor === 2 ? 3 : 2, "Missing ';' at end of variable declaration."]]);
@@ -1201,6 +1222,7 @@ function testStatementStart() {
 function run() {
   testCommentHelpers();
   testLexicalTokens();
+  testSharedScan();
   testTextDocument();
   testQuotedStringsAndIdentifiers();
   testStringSemicolonInDerivation();

@@ -5,7 +5,8 @@
  * the standalone smoke-test CLI. Validation is structural and best-effort;
  * the native Khiops parser stays authoritative for complete semantics.
  *
- * The work is split in focused checks (see `validation/`), run in this order. This list is the one place that
+ * `scanDocument` reads the current revision once. Validation publishes its syntax issues after checking
+ * delimiters, then checks the same significant-token indices. This list is the one place that
  * describes the pipeline: keep it up to date when a check is added, moved or removed.
  *  1. delimiters      — unclosed, unmatched or wrongly nested `() [] {}`                 (delimiters.ts)
  *  2. metadata        — locates the `<key>` and `<key=value>` tags, reports malformed ones (metadata.ts)
@@ -28,7 +29,6 @@
  * 10. line grammar    — line by line: variable-block members and closing, content after `;`, unknown lines
  *                       (warning)                                                          (line-grammar.ts)
  */
-import { tokenizeKdic } from './kdic-lexer';
 import { extractDictionaryNames, stripLineComments } from './kdic-syntax';
 import type { RuleMaps } from './rule-maps';
 import { checkConstants } from './validation/constants';
@@ -37,14 +37,28 @@ import { DiagnosticCollector, type KdicDiagnostic, type KdicDocument } from './v
 import { checkDictionaries } from './validation/dictionaries';
 import { checkFormatMetadata } from './validation/format-metadata';
 import { checkLineGrammar } from './validation/line-grammar';
-import { scanMetadata } from './validation/metadata';
 import { checkRelations } from './validation/relations';
 import { checkRuleCalls } from './validation/rule-calls';
-import { scanStructure } from './validation/structure';
+import { scanDocument, type SyntaxIssue } from './validation/scan-document';
 import { checkVariableBlocks } from './validation/variable-blocks';
 
 export { Severity } from './validation/diagnostics';
 export type { KdicDiagnostic, KdicDocument } from './validation/diagnostics';
+
+/** Only unfinished declarations on the last or active line are withheld while typing. */
+function reportSyntax(issues: SyntaxIssue[], out: DiagnosticCollector, cursorLine?: number): void {
+  for (const issue of issues) {
+    if ('message' in issue) {
+      out.at(issue.start, issue.end - issue.start, issue.message);
+      continue;
+    }
+    const { line, character } = out.document.positionAt(issue.start);
+    if (line < out.document.lineCount - 1 && line !== cursorLine) {
+      out.atLine(line, character, out.document.lineAt(line).text.trimEnd().length,
+        "Missing ';' at end of variable declaration.");
+    }
+  }
+}
 
 /**
  * Validates a KDIC document and returns its diagnostics.
@@ -55,13 +69,10 @@ export type { KdicDiagnostic, KdicDocument } from './validation/diagnostics';
  */
 export function validate(document: KdicDocument, rules: RuleMaps, cursorLine?: number): KdicDiagnostic[] {
   const out = new DiagnosticCollector(document);
-  const text = document.getText();
-  const allTokens = tokenizeKdic(text);
-  const tokens = allTokens.filter(token => token.kind !== 'comment');
+  const { text, allTokens, tokens, metadata, structure, issues } = scanDocument(document);
 
   checkDelimiters(allTokens, out);
-  const metadata = scanMetadata(tokens, out);
-  const structure = scanStructure(tokens, metadata, out, cursorLine);
+  reportSyntax(issues, out, cursorLine);
   const declarations = structure.dictionaries.flatMap(dictionary => dictionary.declarations);
   checkFormatMetadata(declarations, tokens, metadata, out);
   checkVariableBlocks(structure, tokens, metadata, out);

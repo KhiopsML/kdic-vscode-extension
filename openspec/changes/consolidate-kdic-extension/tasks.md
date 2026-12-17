@@ -14,9 +14,9 @@ The main sequence is 1 -> 2 -> 3 -> 4, then 5 and 6. Packages 7 and 8 are indepe
 
 ## 2. Establish one document analysis without changing behavior
 
-- [ ] 2.1 Route `validate` and the existing `scanDocument` callers through one lexer, metadata and structure assembly path. Reuse the supplied document and retain source offsets, comments and significant-token indexing. Verify identical declaration, metadata and diagnostic locations with comments, escaped quotes and CRLF in the existing suites.
-- [ ] 2.2 Separate syntax issues from diagnostic publication. Remove the throwaway collector and cursor dependency from structure recognition. Check that moving the cursor changes only the intended unfinished-declaration diagnostic, never the declarations available to other consumers.
-- [ ] 2.3 Document the shared entry point and the validation pipeline at their owners. Run `npm test` and the exact corpus comparison from 1.1; require unchanged results before correcting behavior. Compare the validation timings with 1.3 and investigate regressions.
+- [x] 2.1 Route `validate` and the existing `scanDocument` callers through one lexer, metadata and structure assembly path. Reuse the supplied document and retain source offsets, comments and significant-token indexing. Verify identical declaration, metadata and diagnostic locations with comments, escaped quotes and CRLF in the existing suites.
+- [x] 2.2 Separate syntax issues from diagnostic publication. Remove the throwaway collector and cursor dependency from structure recognition. Check that moving the cursor changes only the intended unfinished-declaration diagnostic, never the declarations available to other consumers.
+- [x] 2.3 Document the shared entry point and the validation pipeline at their owners. Run `npm test` and the exact corpus comparison from 1.1; require unchanged results before correcting behavior. Compare the validation timings with 1.3 and investigate regressions.
 
 ## 3. Unify declarations, blocks and built-in validation
 
@@ -99,3 +99,5 @@ The main sequence is 1 -> 2 -> 3 -> 4, then 5 and 6. Packages 7 and 8 are indepe
 | 8k | 158.703 / 14.504 |
 | 16k | 588.305 / 28.297 |
 | 24k | 1215.726 / 46.321 |
+
+2.3: 13 suites passed, same 65/3,376 with identical diagnostics. Initial validation 0.364 / 34.517 ms; fresh-process comparison against a separate baseline build showed 0.345 / 31.953 vs 0.315–0.338 / 30.691–31.218. Removing repeated line-end lookups yielded 0.373 / 29.874 ms.

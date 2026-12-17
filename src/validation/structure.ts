@@ -4,7 +4,8 @@
  */
 import { isNameToken, tokenName, type KdicToken } from '../kdic-lexer';
 import { isKdicType } from '../kdic-syntax';
-import type { DiagnosticCollector } from './diagnostics';
+import type { KdicDocument } from './diagnostics';
+import type { SyntaxIssue } from './scan-document';
 import type { MetadataInfo } from './metadata';
 
 /** A variable declaration: `[Unused] Type[(Target)] name [[key]] [= rule(...)] ;`. */
@@ -170,7 +171,7 @@ function joinKeysAt(tokens: readonly KdicToken[], index: number): KdicToken[] | 
  * there: a keyword that is misspelled (`Categorial`, `Unuset`, `numerical`), a word before the type (`Foo Numerical x;`)
  * or after `Unused`. `Root` and `Dictionary` are left to the checks of the braces, as they mean a missing `}`.
  */
-function checkStatementStart(tokens: readonly KdicToken[], index: number, out: DiagnosticCollector): KdicToken | undefined {
+function checkStatementStart(tokens: readonly KdicToken[], index: number, issues: SyntaxIssue[]): KdicToken | undefined {
   const token = tokens[index];
   if (!isNameLike(token) || token.text === 'Root' || token.text === 'Dictionary') { return undefined; }
 
@@ -178,7 +179,7 @@ function checkStatementStart(tokens: readonly KdicToken[], index: number, out: D
   const word = afterUnused ? tokens[index + 1] : token;
   if (!isNameLike(word) || isKdicType(word!.text)) { return undefined; }
   const reason = afterUnused ? "'Unused' must be followed by one" : "a declaration starts with 'Unused' or a type";
-  out.atToken(word!, `'${tokenName(word!)}' is not a type: ${reason}.`);
+  issues.push({ start: word.start, end: word.end, message: `'${tokenName(word)}' is not a type: ${reason}.` });
   return word;
 }
 
@@ -206,8 +207,7 @@ function wordAfterName(next: KdicToken | undefined): KdicToken | undefined {
  *
  * It follows the braces (a dictionary is at depth 1, a variable block at depth 2) and, inside them, the
  * statements: a declaration is `[Unused] Type name [= rule] ;`. Along the way it reports a missing `;`
- * after a declaration or after a dictionary's closing brace, and invalid variable names. A declaration
- * that is still being typed (last line, or the cursor line) is not reported.
+ * after a declaration or after a dictionary's closing brace, and invalid variable names.
  */
 class StructureScanner {
   private readonly structure: Structure = {
@@ -236,10 +236,11 @@ class StructureScanner {
   constructor(
     private readonly tokens: readonly KdicToken[],
     private readonly metadata: MetadataInfo,
-    private readonly out: DiagnosticCollector,
-    private readonly cursorLine: number | undefined,
+    private readonly document: KdicDocument,
+    private readonly issues: SyntaxIssue[],
   ) {}
 
+  /** Records syntax issues in source order, even for the last unfinished declaration. */
   scan(): Structure {
     for (let index = 0; index < this.tokens.length; index++) {
       if (!this.metadata.tokenIndices.has(index)) { this.visit(index); }
@@ -248,8 +249,9 @@ class StructureScanner {
     return this.structure;
   }
 
+  /** Source line of a token in the current revision. */
   private lineOf(token: KdicToken): number {
-    return this.out.lineOf(token.start);
+    return this.document.positionAt(token.start).line;
   }
 
   /** Updates the state with the token at `index`. */
@@ -316,8 +318,10 @@ class StructureScanner {
   /** The closing brace of a dictionary must be followed by `;`. */
   private closeDictionary(closeIndex: number): void {
     const next = this.tokens[closeIndex + 1];
-    if (next?.text !== ';') { this.out.at(this.tokens[closeIndex].start, 1, "Missing ';' after closing brace of dictionary."); }
-    else { this.structure.terminatorLines.add(this.lineOf(next)); }
+    if (next?.text !== ';') {
+      const { start, end } = this.tokens[closeIndex];
+      this.issues.push({ start, end, message: "Missing ';' after closing brace of dictionary." });
+    } else { this.structure.terminatorLines.add(this.lineOf(next)); }
     this.dictionary!.closeIndex = closeIndex;
     this.dictionary = undefined;
     this.headerStart = closeIndex + 1;
@@ -336,7 +340,8 @@ class StructureScanner {
     const semicolon = this.tokens[index];
     if (this.pending) {
       this.pending.endIndex = index;
-      for (let line = this.lineOf(this.pending.start); line <= this.lineOf(semicolon); line++) {
+      const lastLine = this.lineOf(semicolon);
+      for (let line = this.lineOf(this.pending.start); line <= lastLine; line++) {
         this.structure.declarationLines.add(line);
       }
     }
@@ -358,7 +363,7 @@ class StructureScanner {
   private visitStatementToken(index: number): void {
     if (this.statementStart && !this.pending) {
       this.statementStart = false;
-      const rejected = checkStatementStart(this.tokens, index, this.out);
+      const rejected = checkStatementStart(this.tokens, index, this.issues);
       if (rejected) { this.structure.rejectedLines.add(this.lineOf(rejected)); }
     }
 
@@ -381,11 +386,11 @@ class StructureScanner {
 
   /** Starts the declaration whose head begins at `index` and whose name is at `nameIndex`. */
   private startDeclaration(index: number, nameIndex: number): void {
-    const { tokens, out } = this;
+    const { tokens, issues } = this;
     const token = tokens[index];
     const name = tokens[nameIndex];
     if (!isNameLike(name)) {
-      out.at(name?.start ?? token.end, name?.text.length ?? 1, 'Invalid variable name.');
+      issues.push({ start: name?.start ?? token.end, end: name?.end ?? token.end + 1, message: 'Invalid variable name.' });
       return;
     }
     this.endWithoutSemicolon(index); // a new declaration ends the previous one that lacks its `;`
@@ -401,23 +406,22 @@ class StructureScanner {
     if (declaration.inBlock) { this.blockMembers.push(declaration); }
 
     if (isInvalidVariableName(name, tokens[nameIndex + 1])) {
-      out.atToken(name, 'Invalid variable name.');
+      issues.push({ start: name.start, end: name.end, message: 'Invalid variable name.' });
     } else if (declaration.wordAfterName) {
-      out.atToken(declaration.wordAfterName,
-        `Unexpected '${tokenName(declaration.wordAfterName)}' after variable name '${declaration.nameText}': ';' expected. A name with spaces needs backquotes.`);
+      const word = declaration.wordAfterName;
+      issues.push({
+        start: word.start, end: word.end,
+        message: `Unexpected '${tokenName(word)}' after variable name '${declaration.nameText}': ';' expected. A name with spaces needs backquotes.`,
+      });
     }
   }
 
-  /** Ends the pending declaration at `endIndex` and reports its missing `;`, unless it is still being typed. */
+  /** Records where a declaration lacking `;` stopped, without guessing whether editing is done. */
   private endWithoutSemicolon(endIndex: number): void {
-    const { pending, out } = this;
+    const { pending } = this;
     if (!pending) { return; }
     pending.endIndex = endIndex;
-    const { line, character } = out.document.positionAt(pending.start.start);
-    if (line < out.document.lineCount - 1 && line !== this.cursorLine) {
-      out.atLine(line, character, out.document.lineAt(line).text.trimEnd().length,
-        "Missing ';' at end of variable declaration.");
-    }
+    this.issues.push({ start: pending.start.start, missingTerminator: true });
     this.pending = undefined;
   }
 }
@@ -426,8 +430,8 @@ class StructureScanner {
 export function scanStructure(
   tokens: readonly KdicToken[],
   metadata: MetadataInfo,
-  out: DiagnosticCollector,
-  cursorLine: number | undefined,
+  document: KdicDocument,
+  issues: SyntaxIssue[],
 ): Structure {
-  return new StructureScanner(tokens, metadata, out, cursorLine).scan();
+  return new StructureScanner(tokens, metadata, document, issues).scan();
 }

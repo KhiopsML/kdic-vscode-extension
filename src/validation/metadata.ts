@@ -1,6 +1,7 @@
 /** Finds the metadata tags (`<key>`, `<key=value>`) of a document and reports the malformed ones. */
 import type { KdicToken } from '../kdic-lexer';
-import type { DiagnosticCollector } from './diagnostics';
+import type { KdicDocument } from './diagnostics';
+import type { SyntaxIssue } from './scan-document';
 
 /** A well-formed metadata tag: `<key>`, `<key=number>` or `<key="string">`. */
 export interface MetadataTag {
@@ -33,14 +34,14 @@ const TAG_TERMINATORS = ['>', '<', ';', '{', '}'];
  * Locates every metadata tag and reports malformed ones.
  * A valid tag is `<key>`, `<key=number>` or `<key="string">`.
  */
-export function scanMetadata(tokens: readonly KdicToken[], out: DiagnosticCollector): MetadataInfo {
+export function scanMetadata(tokens: readonly KdicToken[], document: KdicDocument, issues: SyntaxIssue[]): MetadataInfo {
   const info: MetadataInfo = { tokenIndices: new Set(), ranges: [], lines: new Set(), tags: [], tagByStart: new Map() };
 
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index];
     if (token.kind !== 'symbol') { continue; }
     if (token.text === '>') {
-      out.at(token.start, 1, "Unmatched '>' in metadata.");
+      issues.push({ start: token.start, end: token.end, message: "Unmatched '>' in metadata." });
       continue;
     }
     if (token.text !== '<') { continue; }
@@ -61,7 +62,7 @@ export function scanMetadata(tokens: readonly KdicToken[], out: DiagnosticCollec
       && (content[2].kind === 'number' || (content[2].kind === 'string' && content[2].closed))
     );
     if (!closed || !validKey || !validValue) {
-      out.at(token.start, 1, 'Invalid or unclosed metadata.');
+      issues.push({ start: token.start, end: token.end, message: 'Invalid or unclosed metadata.' });
     } else {
       const tag = { first: index, last: end, key: content[0], value: content[2] };
       info.tags.push(tag);
@@ -71,7 +72,10 @@ export function scanMetadata(tokens: readonly KdicToken[], out: DiagnosticCollec
     const last = closed ? end : end - 1;
     const endOffset = tokens[Math.max(index, last)].end;
     info.ranges.push({ start: token.start, end: endOffset });
-    for (let line = out.lineOf(token.start); line <= out.lineOf(endOffset); line++) { info.lines.add(line); }
+    const lastLine = document.positionAt(endOffset).line;
+    for (let line = document.positionAt(token.start).line; line <= lastLine; line++) {
+      info.lines.add(line);
+    }
     for (let cursor = index; cursor <= last; cursor++) { info.tokenIndices.add(cursor); }
     index = last;
   }

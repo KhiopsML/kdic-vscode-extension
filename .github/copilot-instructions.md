@@ -76,8 +76,8 @@ was written (a dictionary that Khiops accepts must give no error here). To keep 
 `diagnostics.ts` holds `KdicDocument`, `KdicDiagnostic`, `Severity` and the `DiagnosticCollector`
 the checks report to. All diagnostics are published with `source = 'kdic'`.
 
-`structure.ts` builds the structure (`StructureScanner`) that most checks read; `scan-document.ts` builds it
-without checking anything, for the code that only needs what a document declares (completion, Khiops output).
+`scan-document.ts` assembles one revision's tokens, metadata and structure (`StructureScanner` in `structure.ts`)
+for validation, completion, formatting and native error location. Only validation publishes its syntax issues.
 
 `rule-calls.ts` and variable completion share three modules, so that both resolve an operand the same way:
 `call-tree.ts` (parser of a call, which can also read a call left open at the cursor, and the target names after the
